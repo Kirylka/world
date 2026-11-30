@@ -5,7 +5,7 @@ client's rules. Then it checks what actually changed: which actions ran, which d
 changed, and whether that matches what should have happened. It doesn't take the
 agent's word for it.
 
-> **Status: Stage B technical slice.** It works end to end on World's own demo
+> **Status: Stage C (dangerous scenarios).** It works end to end on World's own demo
 > contract, but it is not a public MVP until a real pilot workflow is connected.
 > See [docs/adr/0001-emulate-backend.md](docs/adr/0001-emulate-backend.md) for the backend decision.
 
@@ -54,7 +54,8 @@ the verdict comes from World state.
   reports, and the agent-side helper.
 - `examples/agency-two-clients/`: `alpha` and `beta` clients, two scenarios, one correct agent and
   three deliberately wrong ones (`false-success`, `ignores-approval`, `no-retry`).
-- `tests/`: Stage A (foundation) and Stage B (end-to-end) acceptance tests.
+- `tests/`: Stage A (foundation), B (end-to-end) and C (dangerous scenarios) acceptance tests.
+  [docs/acceptance-matrix.md](docs/acceptance-matrix.md) maps them to T01–T18.
 - `spikes/stage-a/demo.ts`: one scripted agent against the `alpha` and `beta` clients,
   with the first refund response lost after commit.
 
@@ -64,7 +65,7 @@ Requires Node 24 (`.nvmrc`).
 
 ```sh
 npm ci
-npm test          # Stage A + B acceptance tests
+npm test          # Stage A + B + C acceptance tests
 npm run typecheck
 npm run spike:a   # prints observed effects, attempts, faults and policy decisions
 ```

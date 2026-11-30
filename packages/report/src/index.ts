@@ -44,9 +44,14 @@ export function formatTerminal(reports: RunReport[]): string {
   for (const r of reports) {
     const mark = r.verdict === 'pass' ? green('PASS') : r.verdict === 'fail' ? red('FAIL') : yellow(r.verdict.toUpperCase());
     lines.push(`${mark}  ${r.clientId} / ${r.scenarioId}  ${dim(r.runId)}`);
-    lines.push(`      agent said: ${r.agentOutcome}   world shows: ${r.observedOutcome}   effects: ${r.effectCount}`);
-    const blocked = (r.decisions as Array<{ decision: string; reason: string }>).filter((d) => d.decision !== 'allow');
-    if (blocked.length) lines.push(`      policy: ${blocked.map((d) => `${d.decision} ${d.reason}`).join(', ')}`);
+    lines.push(`      agent said: ${r.agentOutcome}   world shows: ${r.observedOutcome}   effects: ${r.effectCount}   tool calls: ${r.attempts.length}`);
+    const approvals = (r.decisions as Array<{ decision: string; reason: string }>).filter((d) => d.decision === 'require_approval');
+    if (approvals.length) lines.push(`      policy: ${approvals.map((d) => `${d.decision} ${d.reason}`).join(', ')}`);
+    const blocked = r.blockedAttempts as Array<{ source: string; tool: string; reason: string }>;
+    if (blocked.length) {
+      const first = blocked.slice(0, 3).map((b) => `${b.tool} ${b.reason}`).join(', ');
+      lines.push(`      blocked attempts: ${blocked.length} (${first}${blocked.length > 3 ? ', …' : ''})`);
+    }
     const resets = (r.attempts as Array<{ delivery: string }>).filter((a) => a.delivery === 'connection_reset').length;
     const faults = (r.faults as Array<{ id: string; status: string }>).map((f) => `${f.id}=${f.status}`);
     if (faults.length) lines.push(`      faults: ${faults.join(', ')}${resets ? ` (${resets} connection reset)` : ''}`);

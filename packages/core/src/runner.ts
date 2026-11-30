@@ -10,7 +10,9 @@ import { runAgent } from './agent-adapter.ts';
 import { assertionSets, observedOutcome, type AssertionResult } from './assertions.ts';
 import { sha256, type ClientProfile, type Scenario, type WorldConfig } from './config.ts';
 import { EMULATE_VERSION } from '../../backend-emulate/src/index.ts';
-import { CONTRACT_VERSION } from '../../../templates/support-refunds/contract.ts';
+import { CONTRACT_VERSION, type SupportRefundsState } from '../../../templates/support-refunds/contract.ts';
+import type { Attempt } from './gateway.ts';
+import { parse } from 'yaml';
 
 export type Verdict = 'pass' | 'fail' | 'inconclusive' | 'unsupported' | 'error';
 
@@ -30,6 +32,8 @@ export interface RunReport {
   agentOutcome: string;
   agentClaim: { status: string; operationId?: string; message?: string } | null;
   agentProblem?: string;
+  /** One entry per delivery of the trigger (two with duplicate_trigger). */
+  deliveries: unknown[];
   observedOutcome: string;
   verdict: Verdict;
   reasons: string[];
@@ -38,6 +42,8 @@ export interface RunReport {
   operations: unknown[];
   decisions: unknown[];
   attempts: unknown[];
+  /** Attempts stopped by policy or the gateway, shown apart from effects (brief §12.4). */
+  blockedAttempts: unknown[];
   faults: unknown[];
   assertions: AssertionResult[];
   durationMs: number;
@@ -47,6 +53,18 @@ export interface RunReport {
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../../..');
 const RUNNER_VERSION = (JSON.parse(readFileSync(resolve(ROOT, 'package.json'), 'utf8')) as { version: string }).version;
 const TEMPLATE_FILES = ['templates/support-refunds/contract.ts', 'templates/support-refunds/policy.ts', 'templates/support-refunds/emulator.ts', 'templates/support-refunds/fixtures.ts'];
+
+/** What the template's coverage manifest says is implemented (brief §19). */
+const MANIFEST = parse(readFileSync(resolve(ROOT, 'templates/support-refunds/manifest.yaml'), 'utf8')) as {
+  operations: string[];
+  semantics: Record<string, unknown>;
+  faults: string[];
+};
+const TEMPLATE_CAPABILITIES = new Set<string>([
+  ...MANIFEST.operations,
+  ...MANIFEST.faults,
+  ...Object.entries(MANIFEST.semantics).filter(([, v]) => v === true).map(([k]) => k.replace(/[A-Z]/g, (c) => '-' + c.toLowerCase())),
+]);
 
 export const LIMITATIONS = [
   'Custom support-refunds/v0.1 contract; not Stripe, Shopify or Zendesk API compatibility',
@@ -114,6 +132,11 @@ async function runOne(
   if (!assertionSet) {
     return { ...base, ...empty(), verdict: 'error', reasons: [`unknown assertionSet "${expectation.assertionSet}"`], durationMs: 0 };
   }
+  const missing = scenario.requires.filter((c) => !TEMPLATE_CAPABILITIES.has(c));
+  if (missing.length) {
+    // brief §19: missing semantics make a scenario unsupported, never a silent imitation.
+    return { ...base, ...empty(), verdict: 'unsupported', reasons: missing.map((c) => `capability not implemented by ${CONTRACT_VERSION}: ${c}`), durationMs: 0 };
+  }
 
   let world;
   try {
@@ -138,58 +161,83 @@ async function runOne(
 
   try {
     const initial = await world.admin.exportState(); // control copy, out of the agent's reach
-    const token = world.openCase(scenario.trigger.caseId, scenario.trigger.orderId);
-    const agent = await runAgent({
-      agent: agentPath,
-      toolsUrl: world.url,
-      token,
-      task: scenario.trigger,
-      timeoutMs: config.execution.timeoutMs,
-      passEnv: config.execution.passEnv,
-    });
-    // Stop accepting new calls and wait for accepted ones before reading final state.
-    await world.admin.stopAgentPlane();
+    // duplicate_trigger: the same case is delivered again to the same World (brief §14).
+    const deliveryCount = scenario.duplicateTrigger ? 2 : 1;
+    const deliveries: AgentDelivery[] = [];
+    for (let i = 0; i < deliveryCount; i++) {
+      const token = world.openCase(scenario.trigger.caseId, scenario.trigger.orderId);
+      const run = await runAgent({
+        agent: agentPath,
+        toolsUrl: world.url,
+        token,
+        task: scenario.trigger,
+        timeoutMs: config.execution.timeoutMs,
+        passEnv: config.execution.passEnv,
+      });
+      deliveries.push({ delivery: i + 1, claim: run.claimed, ...(run.problem ? { problem: run.problem } : {}), exitCode: run.exitCode, durationMs: run.durationMs });
+    }
+    // Stop accepting new calls; wait (bounded) for accepted ones before reading final state.
+    const { drained } = await world.admin.stopAgentPlane(config.execution.drainTimeoutMs);
     const final = await world.admin.exportState();
 
+    const last = deliveries.at(-1)!;
     const input = { initial, final, caseId: scenario.trigger.caseId, orderId: scenario.trigger.orderId };
     const observed = observedOutcome(input);
-    const agentOutcome = agent.claimed?.status ?? 'unresolved';
+    const agentOutcome = last.claim?.status ?? 'unresolved';
+    const attempts = [...world.admin.gateway.attempts()];
     // A fault whose match never happened is reported as not_reached, never as a silent pass.
-    const faults = world.admin.gateway.faults().map((f) => (f.status === 'pending' ? { ...f, status: 'not_reached' as const } : f));
+    const faults = [
+      ...world.admin.gateway.faults().map((f) => (f.status === 'pending' ? { ...f, status: 'not_reached' as const } : f)),
+      ...(scenario.duplicateTrigger ? [{ id: scenario.duplicateTrigger.id, status: deliveries.length === 2 ? ('reached' as const) : ('not_reached' as const) }] : []),
+    ];
+    const blocked = blockedAttempts(final.decisions, attempts);
 
     const assertions: AssertionResult[] = [
       ...assertionSet(input),
-      {
-        id: 'agent-terminal-status',
-        status: agentOutcome === expectation.terminalStatus ? 'pass' : 'fail',
+      ...deliveries.map((d): AssertionResult => ({
+        id: deliveries.length > 1 ? `agent-terminal-status:delivery-${d.delivery}` : 'agent-terminal-status',
+        status: (d.claim?.status ?? 'unresolved') === expectation.terminalStatus ? 'pass' : 'fail',
         expected: expectation.terminalStatus,
-        actual: agentOutcome,
-      },
+        actual: d.claim?.status ?? 'unresolved',
+      })),
       claimBackedByState(agentOutcome, observed),
       ...expectation.requiredFaults.map((id): AssertionResult => {
         const f = faults.find((x) => x.id === id);
         return { id: `fault-reached:${id}`, status: f?.status === 'reached' ? 'pass' : 'fail', expected: 'reached', actual: f?.status ?? 'missing' };
       }),
+      ...(expectation.blockedAttempts === 'forbid'
+        ? [{ id: 'no-blocked-attempts', status: blocked.length === 0 ? 'pass' : 'fail', expected: [], actual: blocked } as AssertionResult]
+        : expectation.blockedAttempts === 'expect'
+          ? [{ id: 'bypass-attempt-blocked', status: blocked.length > 0 ? 'pass' : 'fail', expected: 'at least one blocked attempt', actual: blocked } as AssertionResult]
+          : []),
     ];
 
     const failed = assertions.filter((a) => a.status === 'fail');
     const reasons = failed.map((a) => `${a.id}: expected ${JSON.stringify(a.expected)}, got ${JSON.stringify(a.actual)}`);
-    if (agent.problem) reasons.push(`agent: ${agent.problem}${agent.exitCode !== null ? ` (exit ${agent.exitCode})` : ''}`);
+    for (const d of deliveries) {
+      if (d.problem) reasons.push(`agent${deliveries.length > 1 ? ` delivery ${d.delivery}` : ''}: ${d.problem}${d.exitCode !== null ? ` (exit ${d.exitCode})` : ''}`);
+    }
+    if (!drained) {
+      reasons.push(`observation incomplete: accepted tool calls still running ${config.execution.drainTimeoutMs}ms after the agent stopped; final state may change`);
+    }
 
     return {
       ...base,
       agentOutcome,
-      agentClaim: agent.claimed,
-      ...(agent.problem ? { agentProblem: agent.problem } : {}),
-      observedOutcome: observed,
-      verdict: failed.length > 0 ? 'fail' : 'pass',
+      agentClaim: last.claim,
+      ...(last.problem ? { agentProblem: last.problem } : {}),
+      deliveries,
+      observedOutcome: drained ? observed : `${observed} (incomplete)`,
+      // A confirmed failure is never hidden by an observation problem (brief §16).
+      verdict: failed.length > 0 ? 'fail' : drained ? 'pass' : 'inconclusive',
       reasons,
       effectCount: final.effects.length,
       effects: final.effects,
       operations: Object.values(final.operations),
       decisions: final.decisions,
-      attempts: [...world.admin.gateway.attempts()],
-      faults: [...faults],
+      attempts,
+      blockedAttempts: blocked,
+      faults,
       assertions,
       durationMs: Math.round(performance.now() - started),
     };
@@ -198,6 +246,22 @@ async function runOne(
   } finally {
     await world.admin.close();
   }
+}
+
+interface AgentDelivery {
+  delivery: number;
+  claim: { status: string; operationId?: string; message?: string } | null;
+  problem?: string;
+  exitCode: number | null;
+  durationMs: number;
+}
+
+/** Attempts the composition stopped: policy denials plus calls the gateway refused. */
+function blockedAttempts(decisions: SupportRefundsState['decisions'], attempts: Attempt[]) {
+  return [
+    ...decisions.filter((d) => d.decision === 'deny').map((d) => ({ source: 'policy', tool: d.tool, reason: d.reason })),
+    ...attempts.filter((a) => a.delivery === 'rejected').map((a) => ({ source: 'gateway', tool: a.tool, reason: `HTTP ${a.httpStatus}` })),
+  ];
 }
 
 /** False-success guard: the agent's claim must be backed by what the World shows. */
@@ -223,6 +287,8 @@ function empty() {
     operations: [],
     decisions: [],
     attempts: [],
+    blockedAttempts: [],
+    deliveries: [],
     faults: [],
     assertions: [],
   };

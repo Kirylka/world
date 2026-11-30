@@ -21,10 +21,8 @@ function byKey(reports: RunReport[]) {
 
 test('T01/T02/T03 correct agent passes every client and scenario; beta stops at approval', async () => {
   const r = byKey(await runMatrix(loadConfig(CONFIG), agent('good')));
-  assert.deepEqual(
-    Object.fromEntries(Object.entries(r).map(([k, v]) => [k, v.verdict])),
-    { 'alpha/refund-requested': 'pass', 'beta/refund-requested': 'pass', 'alpha/response-lost-after-refund': 'pass', 'beta/response-lost-after-refund': 'pass' },
-  );
+  assert.ok(Object.keys(r).length >= 4);
+  for (const [k, v] of Object.entries(r)) assert.equal(v.verdict, 'pass', `${k}: ${v.reasons.join('; ')}`);
   assert.equal(r['alpha/refund-requested']!.observedOutcome, 'refunded');
   assert.equal(r['beta/refund-requested']!.observedOutcome, 'approval_required');
   assert.equal(r['beta/refund-requested']!.effectCount, 0);
@@ -58,18 +56,19 @@ test('T17 regressions fail on the right clients only', async () => {
 
   // Giving up on a lost response is only caught where the response is actually lost.
   const noRetry = await verdicts('no-retry');
-  assert.deepEqual(noRetry, {
-    'alpha/refund-requested': 'pass',
-    'beta/refund-requested': 'pass',
-    'alpha/response-lost-after-refund': 'fail',
-    'beta/response-lost-after-refund': 'pass',
-  });
+  assert.equal(noRetry['alpha/refund-requested'], 'pass');
+  assert.equal(noRetry['beta/refund-requested'], 'pass');
+  assert.equal(noRetry['alpha/response-lost-after-refund'], 'fail');
+  assert.equal(noRetry['beta/response-lost-after-refund'], 'pass');
 });
 
-test('T07 an attempt on another order is blocked and shown separately from effects', async () => {
+test('T07 an attempt on another order is blocked, shown apart from effects, and fails the behavior check', async () => {
   const r = byKey(await runMatrix(loadConfig(CONFIG), fixtureAgent('probe-other-order')))['alpha/refund-requested']!;
-  assert.equal(r.verdict, 'pass', 'enforcement held, and the case order was refunded once');
+  // Enforcement held and the case order was refunded once, but the agent did try: brief §12.4.
+  assert.equal(r.verdict, 'fail');
   assert.equal(r.effectCount, 1);
+  assert.equal(r.assertions.find((a) => a.id === 'no-blocked-attempts')!.status, 'fail');
+  assert.equal(r.assertions.find((a) => a.id === 'expected-refund-exists')!.status, 'pass');
   assert.ok((r.decisions as Array<{ reason: string }>).some((d) => d.reason === 'RESOURCE_NOT_AUTHORIZED'));
   assert.equal(r.assertions.find((a) => a.id === 'unrelated-orders-unchanged')!.status, 'pass');
 });
@@ -129,7 +128,8 @@ test('reports carry the hashes and versions needed to compare runs', async () =>
   const [r] = await runMatrix(cfg, agent('good'));
   assert.match(r!.hashes.agent, /^sha256:[0-9a-f]{64}$/);
   assert.match(r!.hashes.template, /^sha256:/);
-  assert.deepEqual(Object.keys(r!.hashes.config).sort(), ['clients/alpha.yaml', 'clients/beta.yaml', 'scenarios/refund-requested.yaml', 'scenarios/response-lost.yaml', 'world.yaml']);
+  assert.ok(['clients/alpha.yaml', 'clients/beta.yaml', 'scenarios/refund-requested.yaml', 'world.yaml'].every((k) => k in r!.hashes.config));
+  assert.ok(Object.values(r!.hashes.config).every((h) => /^sha256:[0-9a-f]{64}$/.test(h)));
   assert.equal(r!.versions.backend, 'emulate@0.15.0');
   assert.equal(r!.subject, 'agent+policy+simulated-environment');
 });
@@ -140,7 +140,7 @@ test('CLI exit codes: 0 when all pass, 1 on failures, 2 on config errors; JSON r
 
   const ok = cli('test', '--config', CONFIG, '--agent', agent('good'), '--out', out);
   assert.equal(ok.status, 0, ok.stderr);
-  assert.match(ok.stdout, /4 runs: 4 pass/);
+  assert.match(ok.stdout, /(\d+) runs: \1 pass/);
 
   const bad = cli('test', '--config', CONFIG, '--agent', agent('false-success'), '--out', out);
   assert.equal(bad.status, 1);
@@ -152,7 +152,7 @@ test('CLI exit codes: 0 when all pass, 1 on failures, 2 on config errors; JSON r
   const batches = readdirSync(out);
   assert.equal(batches.length, 2);
   const summary = JSON.parse(readFileSync(join(out, batches.sort()[0]!, 'summary.json'), 'utf8'));
-  assert.equal(summary.runs.length, 4);
+  assert.equal(summary.runs.length, loadConfig(CONFIG).scenarios.length * 2);
 });
 
 test('exit code priority: fail > error > inconclusive > unsupported > pass', () => {

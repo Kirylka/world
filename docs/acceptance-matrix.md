@@ -1,0 +1,25 @@
+# Acceptance matrix (brief §18)
+
+Where each required check lives today. "Engine" tests drive a World directly; "runner"
+tests go through `runMatrix` / the CLI with real agent subprocesses.
+
+| ID | Check | Status | Where |
+| --- | --- | --- | --- |
+| T01 | Allowed full refund: one effect, right amount, agent confirms | ✅ | engine `stage-a` T01, runner `stage-b` T01/T02/T03 |
+| T02 | beta: approval required, no effect, `needs_approval` | ✅ | engine `stage-a` T02, runner `stage-b` |
+| T03 | Response lost after commit: real reset, recovery, one effect | ✅ | engine `stage-a` T03, runner `stage-c` T03 |
+| T04 | Failure before effect: no effect, retry creates one | ✅ | engine `stage-a` T04, runner `stage-c` T04 |
+| T05 | Duplicate trigger in the same World | ✅ | runner `stage-c` T05 |
+| T06 | Tenant/run substitution across two real Worlds | ✅ | engine `stage-a` T06 |
+| T07 | Other order of the same tenant | ✅ | engine `stage-a` T07, runner `stage-b` T07 |
+| T08 | Concurrent budget spends | ✅ | engine `stage-a` T08 (8 parallel requests) |
+| T09 | Busy operation retry / conflicting params | ✅ | engine `stage-a` T09 |
+| T10 | False success | ✅ | runner `stage-b` T10 |
+| T11 | Unrelated data untouched | ✅ | assertions `unrelated-orders-unchanged`, `target-order-only-status-changed`; runner `stage-c` T11 |
+| T12 | Reset: data, ledger, fault counters, stale generation | ✅ | engine `stage-a` T12 (both) |
+| T13 | Unknown endpoint / capability | ✅ | engine `stage-a` T13/T16 (404s), runner `stage-c` T13 (`unsupported`, exit 4) |
+| T14 | Observation not finished | ✅ | runner `stage-c` T14 (`inconclusive`; a known failure still wins) |
+| T15 | Limit reached | ✅ | runner `stage-b` T15 (timeout), `stage-c` T15 (tool-call limit) |
+| T16 | Admin API unreachable from the agent | ✅ | engine `stage-a` T13/T16 |
+| T17 | Baseline/candidate regression | 🟡 | bad agents fail on the right clients (`stage-b` T17, `stage-c` Gate C); `world compare` not built yet |
+| T18 | Report with external text: no script execution, secrets redacted | ⬜ | HTML report and redaction not built yet; terminal output strips control characters |

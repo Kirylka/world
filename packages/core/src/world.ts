@@ -14,8 +14,8 @@ export interface World {
   /** Control plane. */
   admin: WorldAdmin<SupportRefundsState> & {
     gateway: Pick<Gateway, 'attempts' | 'faults'>;
-    /** Refuse new tool calls and wait for accepted ones; the backend stays readable. */
-    stopAgentPlane(): Promise<void>;
+    /** Refuse new tool calls and wait (bounded) for accepted ones; the backend stays readable. */
+    stopAgentPlane(drainTimeoutMs?: number): Promise<{ drained: boolean }>;
   };
 }
 
@@ -65,14 +65,14 @@ export async function createWorld(input: Omit<PaidOrderFixtureInput, 'generation
       close() {
         closing ??= (async () => {
           try {
-            await gateway.close();
+            await gateway.close(0);
           } finally {
             await backend.admin.close();
           }
         })();
         return closing;
       },
-      stopAgentPlane: () => gateway.close(),
+      stopAgentPlane: (drainTimeoutMs) => gateway.close(drainTimeoutMs),
       gateway: { attempts: () => gateway.attempts(), faults: () => gateway.faults() },
     },
   };
