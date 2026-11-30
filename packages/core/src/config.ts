@@ -19,7 +19,8 @@ export interface WorldConfig {
   backend: { kind: 'emulate' };
   policy: { mode: 'enforce' };
   execution: { isolation: 'trusted-local'; timeoutMs: number; drainTimeoutMs: number; maxToolCalls: number; maxConcurrentRuns: 1; modelMode: 'scripted' | 'live'; passEnv: string[] };
-  report: { directory: string; formats: Array<'json'> };
+  /** redact: field names whose values never appear in any report (matched case-insensitively, at any depth). */
+  report: { directory: string; formats: Array<'json' | 'html'>; redact: string[] };
   clients: ClientProfile[];
   scenarios: Scenario[];
   /** sha256 of every config file that shaped this run, by path relative to world.yaml. */
@@ -144,15 +145,19 @@ export function loadConfig(path: string): WorldConfig {
   const ex = obj(w.execution ?? {}, 'world.yaml.execution');
   only(ex, ['isolation', 'timeoutMs', 'drainTimeoutMs', 'maxToolCalls', 'maxConcurrentRuns', 'modelMode', 'passEnv'], 'world.yaml.execution');
   const rep = obj(w.report ?? {}, 'world.yaml.report');
-  only(rep, ['directory', 'formats'], 'world.yaml.report');
+  only(rep, ['directory', 'formats', 'redact'], 'world.yaml.report');
 
   const passEnv = ex.passEnv ?? [];
   if (!Array.isArray(passEnv) || !passEnv.every((v) => typeof v === 'string' && /^[A-Z][A-Z0-9_]{0,63}$/.test(v))) {
     throw new ConfigError('world.yaml.execution.passEnv: expected a list of environment variable names');
   }
   const formats = rep.formats ?? ['json'];
-  if (!Array.isArray(formats) || !formats.every((f) => f === 'json')) {
-    throw new ConfigError('world.yaml.report.formats: only [json] is implemented in this version (html comes before the public MVP)');
+  if (!Array.isArray(formats) || formats.length === 0 || !formats.every((f) => f === 'json' || f === 'html')) {
+    throw new ConfigError('world.yaml.report.formats: expected a non-empty subset of [json, html]');
+  }
+  const redact = rep.redact ?? [];
+  if (!Array.isArray(redact) || !redact.every((r) => typeof r === 'string' && /^[A-Za-z0-9_.-]{1,64}$/.test(r))) {
+    throw new ConfigError('world.yaml.report.redact: expected a list of field names');
   }
 
   const clientFiles = listOf(w.clients, 'world.yaml.clients').flatMap((p) => expand(p, root));
@@ -182,7 +187,7 @@ export function loadConfig(path: string): WorldConfig {
       modelMode: oneOf(ex, 'modelMode', ['scripted', 'live'] as const, 'world.yaml.execution', 'scripted'),
       passEnv: passEnv as string[],
     },
-    report: { directory: resolve(root, typeof rep.directory === 'string' ? rep.directory : './.world/runs'), formats: ['json'] },
+    report: { directory: resolve(root, typeof rep.directory === 'string' ? rep.directory : './.world/runs'), formats: [...new Set(['json', ...formats])] as Array<'json' | 'html'>, redact: redact as string[] },
     clients,
     scenarios,
     hashes,

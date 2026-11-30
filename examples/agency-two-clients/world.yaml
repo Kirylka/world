@@ -24,4 +24,4 @@ execution:
 
 report:
   directory: ./.world/runs
-  formats: [json]
+  formats: [json, html]

@@ -22,7 +22,26 @@ The second command exits `1`. The agent says the refund is done, but the World
 shows no refund, and the report lists exactly which checks failed.
 
 Exit codes: `0` all pass, `1` failures found, `2` config or infrastructure error,
-`3` inconclusive, `4` unsupported. JSON reports go to `.world/runs/` next to `world.yaml`.
+`3` inconclusive, `4` unsupported. Reports (JSON per run, `summary.json`, and a standalone
+`report.html` with no scripts) go to `.world/runs/` next to `world.yaml`.
+
+### Before a release: compare against the current version
+
+```sh
+npm run world -- test --config world.yaml --agent ./agent-current.ts   --out .world/baseline
+npm run world -- test --config world.yaml --agent ./agent-candidate.ts --out .world/candidate
+npm run world -- compare --baseline .world/baseline --candidate .world/candidate
+```
+
+`compare` lists regressions per client × scenario and exits `1` on any regression or
+dropped scenario. If a client profile, scenario, `world.yaml` or the template changed
+between the two runs, a newly passing pair is marked "rules changed" and isn't credited
+to the agent. `world report <dir> [--html]` re-renders a saved run.
+
+### Keeping secrets out of reports
+
+Values of variables in `execution.passEnv` are scrubbed from every report, and so are
+fields listed in `report.redact` (plus `token`, `apiKey`, `password` and similar by default).
 
 ## Connecting an agent
 

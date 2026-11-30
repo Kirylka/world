@@ -2,8 +2,14 @@
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { RunReport } from '../../core/src/runner.ts';
+import { renderHtml } from './html.ts';
 
-export function writeJsonReports(directory: string, reports: RunReport[], exitCode: number): { summaryPath: string; runPaths: string[] } {
+export function writeReports(
+  directory: string,
+  reports: RunReport[],
+  exitCode: number,
+  formats: Array<'json' | 'html'> = ['json'],
+): { dir: string; summaryPath: string; htmlPath?: string; runPaths: string[] } {
   const batch = `batch_${new Date().toISOString().replace(/[-:]/g, '').replace(/\..+/, '')}_${reports[0]?.runId.slice(4, 10) ?? 'empty'}`;
   const dir = join(directory, batch);
   mkdirSync(dir, { recursive: true });
@@ -25,7 +31,12 @@ export function writeJsonReports(directory: string, reports: RunReport[], exitCo
       2,
     ) + '\n',
   );
-  return { summaryPath, runPaths };
+  let htmlPath: string | undefined;
+  if (formats.includes('html')) {
+    htmlPath = join(dir, 'report.html');
+    writeFileSync(htmlPath, renderHtml(reports, { title: 'World test report', generatedAt: new Date().toISOString(), exitCode }));
+  }
+  return { dir, summaryPath, ...(htmlPath ? { htmlPath } : {}), runPaths };
 }
 
 const color = (code: number) => (s: string) => (process.stdout.isTTY && !process.env.NO_COLOR ? `\x1b[${code}m${s}\x1b[0m` : s);
