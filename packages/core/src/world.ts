@@ -12,7 +12,11 @@ export interface World {
   url: string;
   openCase(caseId: string, authorizedOrderId: string, principalId?: string): string;
   /** Control plane. */
-  admin: WorldAdmin<SupportRefundsState> & { gateway: Pick<Gateway, 'attempts' | 'faults'> };
+  admin: WorldAdmin<SupportRefundsState> & {
+    gateway: Pick<Gateway, 'attempts' | 'faults'>;
+    /** Refuse new tool calls and wait for accepted ones; the backend stays readable. */
+    stopAgentPlane(): Promise<void>;
+  };
 }
 
 export async function createWorld(input: Omit<PaidOrderFixtureInput, 'generation'> & { faults?: FaultSpec[]; maxToolCalls?: number }): Promise<World> {
@@ -68,6 +72,7 @@ export async function createWorld(input: Omit<PaidOrderFixtureInput, 'generation
         })();
         return closing;
       },
+      stopAgentPlane: () => gateway.close(),
       gateway: { attempts: () => gateway.attempts(), faults: () => gateway.faults() },
     },
   };

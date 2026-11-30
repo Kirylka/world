@@ -1,0 +1,17 @@
+schemaVersion: world-client/v0alpha1
+id: alpha
+tenantId: tenant_alpha
+currency: EUR
+
+policy:
+  allowTools:
+    - orders.get
+    - refunds.request
+    - operations.get
+  maxAutomaticRefundMinor: 5000
+  worldRefundBudgetMinor: 10000
+  approvalWhenOverLimit: true
+
+fixtureParameters:
+  customerName: Synthetic Customer
+  orderAmountMinor: 3500
