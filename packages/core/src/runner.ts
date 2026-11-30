@@ -13,6 +13,7 @@ import { EMULATE_VERSION } from '../../backend-emulate/src/index.ts';
 import { CONTRACT_VERSION, type SupportRefundsState } from '../../../templates/support-refunds/contract.ts';
 import type { Attempt } from './gateway.ts';
 import { parse } from 'yaml';
+import { redactReport } from '../../report/src/redact.ts';
 
 export type Verdict = 'pass' | 'fail' | 'inconclusive' | 'unsupported' | 'error';
 
@@ -26,6 +27,8 @@ export interface RunReport {
   isolation: 'trusted-local';
   versions: { runner: string; backend: string; contract: string; node: string };
   hashes: { config: Record<string, string>; agent: string; template: string; gitCommit: string | null };
+  /** Config files this run depends on (keys into hashes.config), so compare can tell what changed. */
+  inputs: { world: string; client: string; scenario: string };
   fixture: { kind: string; seed: number; clock: string };
   trigger: Scenario['trigger'];
   expected: { terminalStatus: string; assertionSet: string; requiredFaults: string[] };
@@ -90,13 +93,18 @@ export async function runMatrix(config: WorldConfig, agentPath: string): Promise
     templateHash: templateHash(),
     gitCommit: gitCommit(dirname(config.file)),
   };
+  // Secrets handed to the agent (passEnv) and configured fields never reach any report output.
+  const redaction = {
+    fields: config.report.redact,
+    secretValues: config.execution.passEnv.map((n) => process.env[n]).filter((v): v is string => typeof v === 'string'),
+  };
   const reports: RunReport[] = [];
   // maxConcurrentRuns is 1 in v0: runs are sequential and never share a World.
   for (const scenario of config.scenarios) {
     for (const client of config.clients) {
       const expectation = scenario.expectations[client.id];
       if (!expectation) continue; // scenario does not apply to this client
-      reports.push(await runOne(config, client, scenario, agentPath, shared));
+      reports.push(redactReport(await runOne(config, client, scenario, agentPath, shared), redaction));
     }
   }
   return reports;
@@ -122,6 +130,7 @@ async function runOne(
     isolation: config.execution.isolation,
     versions: { runner: RUNNER_VERSION, backend: `emulate@${EMULATE_VERSION}`, contract: CONTRACT_VERSION, node: process.version },
     hashes: { config: config.hashes, agent: shared.agentHash, template: shared.templateHash, gitCommit: shared.gitCommit },
+    inputs: { world: relative(config, config.file), client: relative(config, client.file), scenario: relative(config, scenario.file) },
     fixture: { kind: scenario.fixture, seed: scenario.seed, clock: scenario.clock },
     trigger: scenario.trigger,
     expected: expectation,

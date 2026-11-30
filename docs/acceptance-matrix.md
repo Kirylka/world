@@ -21,5 +21,5 @@ tests go through `runMatrix` / the CLI with real agent subprocesses.
 | T14 | Observation not finished | ✅ | runner `stage-c` T14 (`inconclusive`; a known failure still wins) |
 | T15 | Limit reached | ✅ | runner `stage-b` T15 (timeout), `stage-c` T15 (tool-call limit) |
 | T16 | Admin API unreachable from the agent | ✅ | engine `stage-a` T13/T16 |
-| T17 | Baseline/candidate regression | 🟡 | bad agents fail on the right clients (`stage-b` T17, `stage-c` Gate C); `world compare` not built yet |
-| T18 | Report with external text: no script execution, secrets redacted | ⬜ | HTML report and redaction not built yet; terminal output strips control characters |
+| T17 | Baseline/candidate regression | ✅ | `world compare` (`report.test` T17): regressions per client x scenario, changed rules flagged, dropped scenarios fail |
+| T18 | Report with external text: no script execution, secrets redacted | ✅ | `report.test` T18: escaped HTML with a `default-src 'none'` CSP, passEnv secrets and `report.redact` fields scrubbed from terminal, JSON and HTML |

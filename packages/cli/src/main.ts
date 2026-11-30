@@ -6,11 +6,19 @@ import { existsSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { loadConfig, ConfigError } from '../../core/src/config.ts';
 import { runMatrix, exitCodeFor } from '../../core/src/runner.ts';
-import { formatTerminal, writeJsonReports } from '../../report/src/index.ts';
+import { formatTerminal, writeReports } from '../../report/src/index.ts';
+import { compareBatches, formatComparison, loadBatch } from '../../report/src/compare.ts';
+import { renderHtml } from '../../report/src/html.ts';
+import { writeFileSync } from 'node:fs';
+import { join } from 'node:path';
 
 const USAGE = `Usage:
   world test --config <world.yaml> --agent <agent file or executable> [--out <dir>] [--json]
   world validate --config <world.yaml>
+  world compare --baseline <results dir> --candidate <results dir>
+  world report <results dir> [--html]
+
+A results dir is one batch written by \`world test\`, or a directory of batches (the newest is used).
 
 Exit codes: 0 pass, 1 failures found, 2 config or infrastructure error, 3 inconclusive, 4 unsupported.`;
 
@@ -23,11 +31,38 @@ async function main(argv: string[]): Promise<number> {
     console.log(USAGE);
     return command ? 0 : 2;
   }
-  const { values } = parseArgs({
+  const { values, positionals } = parseArgs({
     args: rest,
-    options: { config: { type: 'string', default: 'world.yaml' }, agent: { type: 'string' }, out: { type: 'string' }, json: { type: 'boolean', default: false } },
+    options: {
+      config: { type: 'string', default: 'world.yaml' },
+      agent: { type: 'string' },
+      out: { type: 'string' },
+      json: { type: 'boolean', default: false },
+      html: { type: 'boolean', default: false },
+      baseline: { type: 'string' },
+      candidate: { type: 'string' },
+    },
+    allowPositionals: command === 'report',
     strict: true,
   });
+
+  if (command === 'compare') {
+    if (!values.baseline || !values.candidate) throw new ConfigError('compare needs --baseline and --candidate');
+    const cmp = compareBatches(resolve(values.baseline), resolve(values.candidate));
+    console.log(values.json ? JSON.stringify(cmp, null, 2) : formatComparison(cmp));
+    return cmp.exitCode;
+  }
+  if (command === 'report') {
+    if (positionals.length !== 1) throw new ConfigError('report needs one results directory');
+    const { dir, reports } = loadBatch(resolve(positionals[0]!));
+    const exitCode = exitCodeFor(reports);
+    if (values.html) {
+      const p = join(dir, 'report.html');
+      writeFileSync(p, renderHtml(reports, { title: 'World test report', generatedAt: new Date().toISOString(), exitCode }));
+      console.log(p);
+    } else console.log(formatTerminal(reports));
+    return exitCode;
+  }
 
   const config = loadConfig(values.config!);
 
@@ -45,17 +80,18 @@ async function main(argv: string[]): Promise<number> {
 
   const reports = await runMatrix(config, agent);
   const exitCode = exitCodeFor(reports);
-  const { summaryPath } = writeJsonReports(values.out ? resolve(values.out) : config.report.directory, reports, exitCode);
+  const written = writeReports(values.out ? resolve(values.out) : config.report.directory, reports, exitCode, values.html ? [...config.report.formats, 'html'] : config.report.formats);
 
   if (values.json) console.log(JSON.stringify(reports, null, 2));
-  else console.log(formatTerminal(reports) + `\nreport: ${summaryPath}`);
+  else console.log(formatTerminal(reports) + `\nreport: ${written.htmlPath ?? written.summaryPath}`);
   return exitCode;
 }
 
 main(process.argv.slice(2)).then(
   (code) => process.exit(code),
   (error) => {
-    console.error(error instanceof ConfigError ? `config error: ${error.message}` : error);
+    if (error instanceof ConfigError) console.error(`config error: ${error.message}`);
+    else console.error(process.env.WORLD_DEBUG ? error : `error: ${(error as Error)?.message ?? error}`);
     process.exit(2);
   },
 );
