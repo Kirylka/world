@@ -1,0 +1,26 @@
+# Coverage manifest: describes implemented behaviour, not wishes (brief §19).
+contract: support-refunds/v0.1
+kind: custom-business-api
+backend: emulate@0.15.0
+operations:
+  - orders.get
+  - refunds.request
+  - operations.get
+semantics:
+  fullRefundOnly: true
+  oneSuccessfulRefundPerOrder: true
+  trustedCaseIdempotency: true   # operation key = tenant + case + type, derived by the service
+  amountFromOrderState: true     # the agent cannot supply an amount
+  currencies: [EUR]
+faults:
+  - before_effect
+  - after_effect_before_response   # real TCP reset from the gateway
+unsupported:
+  - partial-refunds
+  - currency-conversion
+  - approval-execution             # approval is recorded, never granted
+  - provider-specific-webhooks
+  - duplicate_trigger              # Stage C
+  - response_delay                 # Stage C
+  - production-execution
+compatibility: none   # not Stripe, Shopify or Zendesk compatible

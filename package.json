@@ -1,0 +1,23 @@
+{
+  "name": "world",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Test an existing agent inside a client-specific business World and verify the actions and data changes that really happened.",
+  "license": "Apache-2.0",
+  "type": "module",
+  "engines": {
+    "node": ">=24.11 <25"
+  },
+  "scripts": {
+    "test": "node --test --test-reporter=spec 'tests/**/*.test.ts'",
+    "typecheck": "tsc -p tsconfig.json",
+    "spike:a": "node spikes/stage-a/demo.ts"
+  },
+  "dependencies": {
+    "emulate": "0.15.0"
+  },
+  "devDependencies": {
+    "@types/node": "24.10.1",
+    "typescript": "5.9.3"
+  }
+}

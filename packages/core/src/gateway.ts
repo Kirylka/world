@@ -1,0 +1,207 @@
+// Agent plane: the only interface the agent under test can reach.
+// Exposes POST /tools/<name> for the business tools and nothing else.
+import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
+import { randomBytes } from 'node:crypto';
+import type { AddressInfo } from 'node:net';
+
+export type FaultStage = 'before_effect' | 'after_effect_before_response';
+
+export interface FaultSpec {
+  id: string;
+  tool: string;
+  invocation: number; // 1-based, counted per tool across the whole World
+  stage: FaultStage;
+  behavior: 'connection_reset';
+}
+
+export interface FaultOutcome {
+  id: string;
+  status: 'reached' | 'not_reached' | 'pending';
+  attemptId?: string;
+}
+
+export interface Attempt {
+  attemptId: string;
+  seq: number;
+  tool: string;
+  caseId: string | null;
+  arguments: unknown;
+  delivery: 'responded' | 'connection_reset' | 'rejected';
+  httpStatus?: number;
+  faultId?: string;
+}
+
+export interface SessionContext {
+  runId: string;
+  generation: number;
+  tenantId: string;
+  principalId: string;
+  caseId: string;
+  authorizedOrderId: string;
+  policyVersion: string;
+}
+
+export interface GatewayOptions<Result> {
+  tools: readonly string[];
+  /** Trusted command dispatch into the backend. */
+  command(context: SessionContext, tool: string, args: Record<string, unknown>): Promise<Result>;
+  /** Tells the gateway whether a backend result committed a NEW effect (for after-effect faults). */
+  committedNewEffect(result: Result): boolean;
+  httpStatus(result: Result): number;
+  faults?: FaultSpec[];
+  maxToolCalls?: number;
+}
+
+export interface Gateway {
+  url: string;
+  issueSession(ctx: SessionContext): string;
+  revokeAll(): void;
+  attempts(): readonly Attempt[];
+  faults(): readonly FaultOutcome[];
+  /** Stop accepting new calls, wait for accepted ones, close sockets. */
+  close(): Promise<void>;
+  resetCounters(): void;
+}
+
+const MAX_BODY = 64 * 1024;
+
+export async function startGateway<Result>(opts: GatewayOptions<Result>): Promise<Gateway> {
+  const sessions = new Map<string, SessionContext>();
+  const attempts: Attempt[] = [];
+  const invocations = new Map<string, number>();
+  let faultState: FaultOutcome[] = (opts.faults ?? []).map((f) => ({ id: f.id, status: 'pending' }));
+  const inFlight = new Set<Promise<void>>();
+  let accepting = true;
+  let seq = 0;
+
+  const server = createServer((req, res) => {
+    const task = handle(req, res).catch(() => {
+      if (!res.headersSent) send(res, 500, { error: 'gateway_error' });
+    });
+    inFlight.add(task);
+    void task.finally(() => inFlight.delete(task));
+  });
+
+  async function handle(req: IncomingMessage, res: ServerResponse): Promise<void> {
+    const match = /^\/tools\/([a-z]+\.[a-z]+)$/.exec(req.url ?? '');
+    if (req.method !== 'POST' || !match) return send(res, 404, { error: 'not_found' });
+    const tool = match[1]!;
+    if (!opts.tools.includes(tool)) return send(res, 404, { error: 'not_found' });
+    if (!accepting) return send(res, 503, { error: 'world_closed' });
+
+    const token = /^Bearer ([0-9a-f]{64})$/.exec(req.headers.authorization ?? '')?.[1];
+    const ctx = token ? sessions.get(token) : undefined;
+
+    let args: unknown;
+    try {
+      args = JSON.parse(await readBody(req));
+    } catch {
+      args = undefined;
+    }
+    seq += 1;
+    const attempt: Attempt = {
+      attemptId: `att_${String(seq).padStart(4, '0')}`,
+      seq,
+      tool,
+      caseId: ctx?.caseId ?? null,
+      arguments: args,
+      delivery: 'rejected',
+    };
+    attempts.push(attempt);
+
+    if (!ctx) return finish(res, attempt, 401, { error: 'invalid_session' });
+    if (!args || typeof args !== 'object' || Array.isArray(args)) return finish(res, attempt, 400, { error: 'invalid_json' });
+    if (opts.maxToolCalls !== undefined && seq > opts.maxToolCalls) return finish(res, attempt, 429, { error: 'tool_call_limit' });
+
+    const n = (invocations.get(tool) ?? 0) + 1;
+    invocations.set(tool, n);
+    const fault = (opts.faults ?? []).find((f) => f.tool === tool && f.invocation === n);
+
+    if (fault?.stage === 'before_effect') {
+      markFault(fault.id, 'reached', attempt.attemptId);
+      return reset(res, attempt, fault.id);
+    }
+
+    const result = await opts.command(ctx, tool, args as Record<string, unknown>);
+
+    if (fault?.stage === 'after_effect_before_response') {
+      if (opts.committedNewEffect(result)) {
+        // Commit already happened inside the backend. Now really drop the connection.
+        markFault(fault.id, 'reached', attempt.attemptId);
+        return reset(res, attempt, fault.id);
+      }
+      markFault(fault.id, 'not_reached');
+    }
+    return finish(res, attempt, opts.httpStatus(result), result, 'responded');
+  }
+
+  function markFault(id: string, status: FaultOutcome['status'], attemptId?: string) {
+    faultState = faultState.map((f) => (f.id === id ? { id, status, ...(attemptId ? { attemptId } : {}) } : f));
+  }
+
+  function reset(res: ServerResponse, attempt: Attempt, faultId: string) {
+    attempt.delivery = 'connection_reset';
+    attempt.faultId = faultId;
+    // TCP RST: the client sees ECONNRESET / "fetch failed", never a JSON body.
+    res.socket?.resetAndDestroy();
+  }
+
+  /** delivery 'rejected' = stopped by the gateway before the backend; 'responded' = backend answered. */
+  function finish(res: ServerResponse, attempt: Attempt, status: number, body: unknown, delivery: Attempt['delivery'] = 'rejected') {
+    attempt.delivery = delivery;
+    attempt.httpStatus = status;
+    send(res, status, body);
+  }
+
+  server.keepAliveTimeout = 1000;
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+  const { port } = server.address() as AddressInfo;
+
+  return {
+    url: `http://127.0.0.1:${port}`,
+    issueSession(ctx) {
+      const token = randomBytes(32).toString('hex');
+      sessions.set(token, structuredClone(ctx));
+      return token;
+    },
+    revokeAll() {
+      sessions.clear();
+    },
+    attempts: () => attempts.map((a) => structuredClone(a)),
+    faults: () => faultState.map((f) => ({ ...f })),
+    resetCounters() {
+      invocations.clear();
+      faultState = (opts.faults ?? []).map((f) => ({ id: f.id, status: 'pending' }));
+    },
+    async close() {
+      accepting = false;
+      await Promise.allSettled([...inFlight]);
+      server.closeAllConnections();
+      await new Promise<void>((resolve, reject) => server.close((err) => (err ? reject(err) : resolve())));
+    },
+  };
+}
+
+function send(res: ServerResponse, status: number, body: unknown) {
+  const text = JSON.stringify(body);
+  res.writeHead(status, { 'content-type': 'application/json', 'content-length': Buffer.byteLength(text) });
+  res.end(text);
+}
+
+function readBody(req: IncomingMessage): Promise<string> {
+  return new Promise((resolve, reject) => {
+    let size = 0;
+    const chunks: Buffer[] = [];
+    req.on('data', (chunk: Buffer) => {
+      size += chunk.length;
+      if (size > MAX_BODY) {
+        reject(new Error('body too large'));
+        req.destroy();
+        return;
+      }
+      chunks.push(chunk);
+    });
+    req.on('end', () => resolve(Buffer.concat(chunks).toString('utf8')));
+    req.on('error', reject);
+  });
+}
