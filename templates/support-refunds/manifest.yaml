@@ -15,12 +15,12 @@ semantics:
 faults:
   - before_effect
   - after_effect_before_response   # real TCP reset from the gateway
+  - response_delay                 # committed response held back for delayMs
+  - duplicate_trigger              # same case delivered twice to the same World
 unsupported:
   - partial-refunds
   - currency-conversion
   - approval-execution             # approval is recorded, never granted
   - provider-specific-webhooks
-  - duplicate_trigger              # Stage C
-  - response_delay                 # Stage C
   - production-execution
 compatibility: none   # not Stripe, Shopify or Zendesk compatible

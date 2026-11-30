@@ -4,14 +4,17 @@ import { createServer, type IncomingMessage, type ServerResponse } from 'node:ht
 import { randomBytes } from 'node:crypto';
 import type { AddressInfo } from 'node:net';
 
-export type FaultStage = 'before_effect' | 'after_effect_before_response';
+/** Gateway-level faults. duplicate_trigger is applied by the runner, not here. */
+export type FaultStage = 'before_effect' | 'after_effect_before_response' | 'response_delay';
 
 export interface FaultSpec {
   id: string;
   tool: string;
   invocation: number; // 1-based, counted per tool across the whole World
   stage: FaultStage;
-  behavior: 'connection_reset';
+  behavior: 'connection_reset' | 'delay';
+  /** For response_delay: how long the committed response is held back. */
+  delayMs?: number;
 }
 
 export interface FaultOutcome {
@@ -26,7 +29,8 @@ export interface Attempt {
   tool: string;
   caseId: string | null;
   arguments: unknown;
-  delivery: 'responded' | 'connection_reset' | 'rejected';
+  /** in_flight: accepted, no outcome yet (e.g. still running when the run ended). */
+  delivery: 'in_flight' | 'responded' | 'connection_reset' | 'rejected';
   httpStatus?: number;
   faultId?: string;
 }
@@ -58,8 +62,11 @@ export interface Gateway {
   revokeAll(): void;
   attempts(): readonly Attempt[];
   faults(): readonly FaultOutcome[];
-  /** Stop accepting new calls, wait for accepted ones, close sockets. */
-  close(): Promise<void>;
+  /**
+   * Stop accepting new calls and wait up to drainTimeoutMs for accepted ones.
+   * Resolves drained=false if accepted calls were still running; sockets are closed either way.
+   */
+  close(drainTimeoutMs?: number): Promise<{ drained: boolean }>;
   resetCounters(): void;
 }
 
@@ -72,7 +79,7 @@ export async function startGateway<Result>(opts: GatewayOptions<Result>): Promis
   let faultState: FaultOutcome[] = (opts.faults ?? []).map((f) => ({ id: f.id, status: 'pending' }));
   const inFlight = new Set<Promise<void>>();
   let accepting = true;
-  let closing: Promise<void> | undefined;
+  let closing: Promise<{ drained: boolean }> | undefined;
   let seq = 0;
 
   const server = createServer((req, res) => {
@@ -106,7 +113,7 @@ export async function startGateway<Result>(opts: GatewayOptions<Result>): Promis
       tool,
       caseId: ctx?.caseId ?? null,
       arguments: args,
-      delivery: 'rejected',
+      delivery: 'in_flight',
     };
     attempts.push(attempt);
 
@@ -124,6 +131,12 @@ export async function startGateway<Result>(opts: GatewayOptions<Result>): Promis
     }
 
     const result = await opts.command(ctx, tool, args as Record<string, unknown>);
+
+    if (fault?.stage === 'response_delay') {
+      markFault(fault.id, 'reached', attempt.attemptId);
+      attempt.faultId = fault.id;
+      await new Promise((r) => setTimeout(r, fault.delayMs ?? 0));
+    }
 
     if (fault?.stage === 'after_effect_before_response') {
       if (opts.committedNewEffect(result)) {
@@ -174,12 +187,18 @@ export async function startGateway<Result>(opts: GatewayOptions<Result>): Promis
       invocations.clear();
       faultState = (opts.faults ?? []).map((f) => ({ id: f.id, status: 'pending' }));
     },
-    close() {
+    close(drainTimeoutMs = 5000) {
       closing ??= (async () => {
         accepting = false;
-        await Promise.allSettled([...inFlight]);
+        let timer: NodeJS.Timeout | undefined;
+        const drained = await Promise.race([
+          Promise.allSettled([...inFlight]).then(() => true),
+          new Promise<boolean>((r) => (timer = setTimeout(() => r(false), drainTimeoutMs))),
+        ]);
+        clearTimeout(timer);
         server.closeAllConnections();
         await new Promise<void>((resolve, reject) => server.close((err) => (err ? reject(err) : resolve())));
+        return { drained };
       })();
       return closing;
     },

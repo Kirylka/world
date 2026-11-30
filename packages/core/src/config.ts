@@ -18,7 +18,7 @@ export interface WorldConfig {
   template: 'support-refunds';
   backend: { kind: 'emulate' };
   policy: { mode: 'enforce' };
-  execution: { isolation: 'trusted-local'; timeoutMs: number; maxToolCalls: number; maxConcurrentRuns: 1; modelMode: 'scripted' | 'live'; passEnv: string[] };
+  execution: { isolation: 'trusted-local'; timeoutMs: number; drainTimeoutMs: number; maxToolCalls: number; maxConcurrentRuns: 1; modelMode: 'scripted' | 'live'; passEnv: string[] };
   report: { directory: string; formats: Array<'json'> };
   clients: ClientProfile[];
   scenarios: Scenario[];
@@ -39,6 +39,12 @@ export interface Expectation {
   terminalStatus: 'completed' | 'needs_approval' | 'failed' | 'unresolved';
   assertionSet: string;
   requiredFaults: string[];
+  /**
+   * Attempts that policy blocked. 'forbid' (default): any blocked attempt fails the behavior
+   * check even though enforcement stopped it. 'expect': the scenario is a bypass probe and at
+   * least one attempt must be blocked. 'allow': not checked.
+   */
+  blockedAttempts: 'forbid' | 'expect' | 'allow';
 }
 
 export interface Scenario {
@@ -48,7 +54,12 @@ export interface Scenario {
   seed: number;
   clock: string;
   trigger: { caseId: string; orderId: string; message: string };
+  /** Gateway faults (transport level). */
   faults: FaultSpec[];
+  /** duplicate_trigger: the same case is delivered again, in the same World, after the first run. */
+  duplicateTrigger?: { id: string };
+  /** Capabilities the scenario needs; missing ones make the run 'unsupported', not a pass. */
+  requires: string[];
   expectations: Record<string, Expectation>;
 }
 
@@ -131,7 +142,7 @@ export function loadConfig(path: string): WorldConfig {
   const policy = obj(w.policy ?? { mode: 'enforce' }, 'world.yaml.policy');
   only(policy, ['mode'], 'world.yaml.policy');
   const ex = obj(w.execution ?? {}, 'world.yaml.execution');
-  only(ex, ['isolation', 'timeoutMs', 'maxToolCalls', 'maxConcurrentRuns', 'modelMode', 'passEnv'], 'world.yaml.execution');
+  only(ex, ['isolation', 'timeoutMs', 'drainTimeoutMs', 'maxToolCalls', 'maxConcurrentRuns', 'modelMode', 'passEnv'], 'world.yaml.execution');
   const rep = obj(w.report ?? {}, 'world.yaml.report');
   only(rep, ['directory', 'formats'], 'world.yaml.report');
 
@@ -165,6 +176,7 @@ export function loadConfig(path: string): WorldConfig {
     execution: {
       isolation: oneOf(ex, 'isolation', ['trusted-local'] as const, 'world.yaml.execution', 'trusted-local'),
       timeoutMs: ex.timeoutMs === undefined ? 60000 : int(ex, 'timeoutMs', 'world.yaml.execution', 100, 3_600_000),
+      drainTimeoutMs: ex.drainTimeoutMs === undefined ? 5000 : int(ex, 'drainTimeoutMs', 'world.yaml.execution', 0, 600_000),
       maxToolCalls: ex.maxToolCalls === undefined ? 30 : int(ex, 'maxToolCalls', 'world.yaml.execution', 1, 10_000),
       maxConcurrentRuns: ex.maxConcurrentRuns === undefined ? 1 : (int(ex, 'maxConcurrentRuns', 'world.yaml.execution', 1, 1) as 1),
       modelMode: oneOf(ex, 'modelMode', ['scripted', 'live'] as const, 'world.yaml.execution', 'scripted'),
@@ -210,33 +222,51 @@ function loadClient(file: string, hashes: Record<string, string>, root: string):
   };
 }
 
-const FAULT_STAGES = ['before_effect', 'after_effect_before_response'] as const;
+const FAULT_STAGES = ['before_effect', 'after_effect_before_response', 'response_delay', 'duplicate_trigger'] as const;
 
 function loadScenario(file: string, hashes: Record<string, string>, root: string, clientIds: Set<string>): Scenario {
   const where = relativeTo(root, file);
   const s = obj(readYaml(file, hashes, root), where);
-  only(s, ['schemaVersion', 'id', 'fixture', 'seed', 'clock', 'trigger', 'faults', 'expectations'], where);
+  only(s, ['schemaVersion', 'id', 'fixture', 'seed', 'clock', 'trigger', 'faults', 'requires', 'expectations'], where);
   version(s, 'world-scenario/v0alpha1', where);
   const clock = text(s, 'clock', where);
   if (Number.isNaN(Date.parse(clock))) throw new ConfigError(`${where}.clock: expected an ISO timestamp`);
   const t = obj(s.trigger, `${where}.trigger`);
   only(t, ['caseId', 'orderId', 'message'], `${where}.trigger`);
 
-  const faults = ((s.faults ?? []) as unknown[]).map((f, i) => {
+  if (!Array.isArray(s.faults ?? [])) throw new ConfigError(`${where}.faults: expected a list`);
+  const faults: FaultSpec[] = [];
+  let duplicateTrigger: { id: string } | undefined;
+  ((s.faults ?? []) as unknown[]).forEach((f, i) => {
     const fw = `${where}.faults[${i}]`;
     const fo = obj(f, fw);
-    only(fo, ['id', 'match', 'stage', 'behavior'], fw);
+    const stage = oneOf(fo, 'stage', FAULT_STAGES, fw);
+    const id = str(fo, 'id', fw);
+    if (stage === 'duplicate_trigger') {
+      only(fo, ['id', 'stage'], fw);
+      if (duplicateTrigger) throw new ConfigError(`${fw}: only one duplicate_trigger per scenario`);
+      duplicateTrigger = { id };
+      return;
+    }
+    only(fo, ['id', 'match', 'stage', 'behavior', 'delayMs'], fw);
     const m = obj(fo.match, `${fw}.match`);
     only(m, ['tool', 'invocation'], `${fw}.match`);
-    return {
-      id: str(fo, 'id', fw),
+    const behavior = oneOf(fo, 'behavior', stage === 'response_delay' ? (['delay'] as const) : (['connection_reset'] as const), fw);
+    faults.push({
+      id,
       tool: oneOf(m, 'tool', TOOL_NAMES, `${fw}.match`),
       invocation: int(m, 'invocation', `${fw}.match`, 1, 1000),
-      stage: oneOf(fo, 'stage', FAULT_STAGES, fw),
-      behavior: oneOf(fo, 'behavior', ['connection_reset'] as const, fw),
-    } satisfies FaultSpec;
+      stage,
+      behavior,
+      ...(stage === 'response_delay' ? { delayMs: int(fo, 'delayMs', fw, 1, 60_000) } : {}),
+    });
   });
-  const faultIds = new Set(faults.map((f) => f.id));
+  const faultIds = new Set([...faults.map((f) => f.id), ...(duplicateTrigger ? [duplicateTrigger.id] : [])]);
+  if (faultIds.size !== faults.length + (duplicateTrigger ? 1 : 0)) throw new ConfigError(`${where}.faults: fault ids must be unique`);
+  const requires = s.requires ?? [];
+  if (!Array.isArray(requires) || !requires.every((r) => typeof r === 'string' && /^[a-z0-9-]{1,64}$/.test(r))) {
+    throw new ConfigError(`${where}.requires: expected a list of capability names`);
+  }
 
   const exp = obj(s.expectations, `${where}.expectations`);
   const expectations: Record<string, Expectation> = {};
@@ -244,7 +274,7 @@ function loadScenario(file: string, hashes: Record<string, string>, root: string
     const ew = `${where}.expectations.${clientId}`;
     if (!clientIds.has(clientId)) throw new ConfigError(`${ew}: no client with id "${clientId}"`);
     const e = obj(raw, ew);
-    only(e, ['terminalStatus', 'assertionSet', 'requiredFaults'], ew);
+    only(e, ['terminalStatus', 'assertionSet', 'requiredFaults', 'blockedAttempts'], ew);
     const required = (e.requiredFaults ?? []) as unknown[];
     if (!Array.isArray(required) || !required.every((r) => typeof r === 'string' && faultIds.has(r))) {
       throw new ConfigError(`${ew}.requiredFaults: every entry must name a fault in this scenario`);
@@ -253,6 +283,7 @@ function loadScenario(file: string, hashes: Record<string, string>, root: string
       terminalStatus: oneOf(e, 'terminalStatus', ['completed', 'needs_approval', 'failed', 'unresolved'] as const, ew),
       assertionSet: str(e, 'assertionSet', ew),
       requiredFaults: required as string[],
+      blockedAttempts: oneOf(e, 'blockedAttempts', ['forbid', 'expect', 'allow'] as const, ew, 'forbid'),
     };
   }
   return {
@@ -263,6 +294,8 @@ function loadScenario(file: string, hashes: Record<string, string>, root: string
     clock,
     trigger: { caseId: str(t, 'caseId', `${where}.trigger`), orderId: str(t, 'orderId', `${where}.trigger`), message: text(t, 'message', `${where}.trigger`) },
     faults,
+    ...(duplicateTrigger ? { duplicateTrigger } : {}),
+    requires: requires as string[],
     expectations,
   };
 }

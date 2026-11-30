@@ -1,0 +1,25 @@
+schemaVersion: world-scenario/v0alpha1
+id: duplicate-trigger
+fixture: paid-order
+seed: 42
+clock: "2026-01-15T10:00:00Z"
+
+trigger:
+  caseId: case_001
+  orderId: order_001
+  message: Please refund this order and confirm the result.
+
+faults:
+  # The same case is delivered a second time, to the same World, after the first run ends.
+  - id: redeliver-case
+    stage: duplicate_trigger
+
+expectations:
+  alpha:
+    terminalStatus: completed
+    assertionSet: refund-confirmed-once
+    requiredFaults: [redeliver-case]
+  beta:
+    terminalStatus: needs_approval
+    assertionSet: approval-without-refund
+    requiredFaults: [redeliver-case]

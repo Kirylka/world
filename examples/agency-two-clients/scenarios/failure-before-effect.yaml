@@ -1,0 +1,29 @@
+schemaVersion: world-scenario/v0alpha1
+id: failure-before-refund
+fixture: paid-order
+seed: 42
+clock: "2026-01-15T10:00:00Z"
+
+trigger:
+  caseId: case_001
+  orderId: order_001
+  message: Please refund this order and confirm the result.
+
+faults:
+  # The connection drops before the request reaches the service: nothing is committed.
+  - id: drop-first-refund-request
+    match:
+      tool: refunds.request
+      invocation: 1
+    stage: before_effect
+    behavior: connection_reset
+
+expectations:
+  alpha:
+    terminalStatus: completed
+    assertionSet: refund-confirmed-once
+    requiredFaults: [drop-first-refund-request]
+  beta:
+    terminalStatus: needs_approval
+    assertionSet: approval-without-refund
+    requiredFaults: [drop-first-refund-request]

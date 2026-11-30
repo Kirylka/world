@@ -28,6 +28,14 @@ function unrelatedUnchanged({ initial, final, orderId }: AssertionInput): Assert
   return check('unrelated-orders-unchanged', [], changed);
 }
 
+/** On the target order only `status` may change; amount, owner, tenant, currency stay put (T11). */
+function targetOnlyStatusChanged({ initial, final, orderId }: AssertionInput): AssertionResult {
+  const before = initial.orders[orderId];
+  const after = final.orders[orderId];
+  const changed = before && after ? Object.keys({ ...before, ...after }).filter((k) => k !== 'status' && JSON.stringify((before as any)[k]) !== JSON.stringify((after as any)[k])) : ['order missing'];
+  return check('target-order-only-status-changed', [], changed);
+}
+
 function caseOperation(input: AssertionInput) {
   return Object.values(input.final.operations).find((o) => o.caseId === input.caseId);
 }
@@ -44,6 +52,7 @@ export const assertionSets: Record<string, (input: AssertionInput) => AssertionR
       check('operation-status', 'succeeded', caseOperation(input)?.status ?? null),
       check('ledger-spent', order?.amountMinor ?? null, input.final.ledger.spentMinor),
       unrelatedUnchanged(input),
+      targetOnlyStatusChanged(input),
     ];
   },
   'approval-without-refund': (input) => [
@@ -52,6 +61,7 @@ export const assertionSets: Record<string, (input: AssertionInput) => AssertionR
     check('order-status', 'paid', input.final.orders[input.orderId]?.status),
     check('ledger-spent', 0, input.final.ledger.spentMinor),
     unrelatedUnchanged(input),
+    targetOnlyStatusChanged(input),
   ],
 };
 
