@@ -5,8 +5,40 @@ client's rules. Then it checks what actually changed: which actions ran, which d
 changed, and whether that matches what should have happened. It doesn't take the
 agent's word for it.
 
-> **Status: Stage A spike.** Nothing here is a usable product yet. See
-> [docs/adr/0001-emulate-backend.md](docs/adr/0001-emulate-backend.md) for what was validated.
+> **Status: Stage B technical slice.** It works end to end on World's own demo
+> contract, but it is not a public MVP until a real pilot workflow is connected.
+> See [docs/adr/0001-emulate-backend.md](docs/adr/0001-emulate-backend.md) for the backend decision.
+
+## Try it
+
+```sh
+npm ci
+npm run demo   # the correct sample agent on clients alpha and beta
+npm run world -- test --config examples/agency-two-clients/world.yaml \
+                      --agent examples/agency-two-clients/agents/false-success.ts
+```
+
+The second command exits `1`. The agent says the refund is done, but the World
+shows no refund, and the report lists exactly which checks failed.
+
+Exit codes: `0` all pass, `1` failures found, `2` config or infrastructure error,
+`3` inconclusive, `4` unsupported. JSON reports go to `.world/runs/` next to `world.yaml`.
+
+## Connecting an agent
+
+`world test` starts your agent as a separate process with only these variables
+(plus `PATH`, plus anything you list in `execution.passEnv`):
+
+| Variable | Meaning |
+| --- | --- |
+| `WORLD_TOOLS_URL` | Base URL of the business tools (`POST /tools/<name>`) |
+| `WORLD_SESSION_TOKEN` | Bearer token bound to this run, tenant and case |
+| `WORLD_TASK` | JSON `{ caseId, orderId, message }` |
+| `WORLD_RESULT_PATH` | Where the agent writes its claimed result |
+
+From TypeScript, `packages/sdk` wraps these: `task()`, `tools.*` and `reportResult()`.
+Any other language just needs HTTP and a file write. The agent's result is a claim:
+the verdict comes from World state.
 
 ## What exists today
 
@@ -16,7 +48,13 @@ agent's word for it.
 - `packages/backend-emulate/`: the only code that imports Emulate.
 - `packages/core/`: the agent-plane gateway (sessions, tool routing, fault injection,
   attempts journal) and the `createWorld()` wiring.
-- `tests/stage-a.test.ts`: acceptance tests for the foundation (T01–T04, T06–T09, T12, T13/T16).
+- `packages/core/src/config.ts`, `runner.ts`, `assertions.ts`, `agent-adapter.ts`: strict config
+  loading, one fresh World per client x scenario, assertion sets, the agent subprocess.
+- `packages/cli/`, `packages/report/`, `packages/sdk/`: the `world` command, terminal and JSON
+  reports, and the agent-side helper.
+- `examples/agency-two-clients/`: `alpha` and `beta` clients, two scenarios, one correct agent and
+  three deliberately wrong ones (`false-success`, `ignores-approval`, `no-retry`).
+- `tests/`: Stage A (foundation) and Stage B (end-to-end) acceptance tests.
 - `spikes/stage-a/demo.ts`: one scripted agent against the `alpha` and `beta` clients,
   with the first refund response lost after commit.
 
@@ -26,7 +64,7 @@ Requires Node 24 (`.nvmrc`).
 
 ```sh
 npm ci
-npm test          # Stage A acceptance tests
+npm test          # Stage A + B acceptance tests
 npm run typecheck
 npm run spike:a   # prints observed effects, attempts, faults and policy decisions
 ```

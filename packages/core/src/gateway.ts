@@ -72,6 +72,7 @@ export async function startGateway<Result>(opts: GatewayOptions<Result>): Promis
   let faultState: FaultOutcome[] = (opts.faults ?? []).map((f) => ({ id: f.id, status: 'pending' }));
   const inFlight = new Set<Promise<void>>();
   let accepting = true;
+  let closing: Promise<void> | undefined;
   let seq = 0;
 
   const server = createServer((req, res) => {
@@ -173,11 +174,14 @@ export async function startGateway<Result>(opts: GatewayOptions<Result>): Promis
       invocations.clear();
       faultState = (opts.faults ?? []).map((f) => ({ id: f.id, status: 'pending' }));
     },
-    async close() {
-      accepting = false;
-      await Promise.allSettled([...inFlight]);
-      server.closeAllConnections();
-      await new Promise<void>((resolve, reject) => server.close((err) => (err ? reject(err) : resolve())));
+    close() {
+      closing ??= (async () => {
+        accepting = false;
+        await Promise.allSettled([...inFlight]);
+        server.closeAllConnections();
+        await new Promise<void>((resolve, reject) => server.close((err) => (err ? reject(err) : resolve())));
+      })();
+      return closing;
     },
   };
 }
