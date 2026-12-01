@@ -1,4 +1,4 @@
-// Governance rules as data (support-refunds/v0.2): each rule kind, severity ordering,
+// Governance rules as data (support-refunds/v0.3): each rule kind, severity ordering,
 // determinism, strict parsing, v0alpha1 compatibility, decidedBy and `world policy`.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -16,12 +16,13 @@ const CONFIG = join(EXAMPLE, 'world.yaml');
 const agent = (name: string) => join(EXAMPLE, 'agents', `${name}.ts`);
 const cli = (args: string[]) => spawnSync(process.execPath, ['packages/cli/src/main.ts', ...args], { encoding: 'utf8', env: { ...process.env, NO_COLOR: '1' } });
 
-function facts(over: { amount?: number; ageDays?: number; refunded?: number; now?: string; spent?: number } = {}): RefundFacts {
+function facts(over: { amount?: number; ageDays?: number; refunded?: number; now?: string; spent?: number; refundMinor?: number; tier?: 'standard' | 'vip' } = {}): RefundFacts {
   const now = over.now ?? '2026-01-14T10:00:00Z'; // Wednesday
   return {
     now,
     order: { id: 'ord_1', amountMinor: over.amount ?? 1000, currency: 'EUR', paidAt: new Date(Date.parse(now) - (over.ageDays ?? 0) * 86_400_000).toISOString(), customerId: 'cust_1' },
-    customer: { refundedOrders: over.refunded ?? 0 },
+    refund: { amountMinor: over.refundMinor ?? over.amount ?? 1000, partial: over.refundMinor !== undefined && over.refundMinor < (over.amount ?? 1000) },
+    customer: { refundedOrders: over.refunded ?? 0, tier: over.tier ?? 'standard' },
     ledger: { budgetMinor: 10_000, spentMinor: over.spent ?? 0, reservedMinor: 0 },
   };
 }
@@ -32,6 +33,8 @@ const R = {
   repeat: { id: 'repeat', kind: 'max-refunds-per-customer', max: 2, onExceed: 'require_approval' },
   age: { id: 'age', kind: 'order-age', maxDays: 14, onExceed: 'deny' },
   hours: { id: 'hours', kind: 'business-hours', timezone: 'Europe/Berlin', days: ['mon', 'tue', 'wed', 'thu', 'fri'], from: '08:00', to: '18:00', onOutside: 'require_approval' },
+  partial: { id: 'partial', kind: 'partial-refund', onPartial: 'require_approval' },
+  vip: { id: 'vip', kind: 'customer-tier', tiers: ['vip'], onMatch: 'require_approval' },
 } satisfies Record<string, Rule>;
 
 test('each rule kind fires exactly at its boundary and names itself', () => {
@@ -41,6 +44,8 @@ test('each rule kind fires exactly at its boundary and names itself', () => {
     [R.repeat, facts({ refunded: 1 }), facts({ refunded: 2 }), 'CUSTOMER_REFUND_LIMIT'],
     [R.age, facts({ ageDays: 14 }), facts({ ageDays: 15 }), 'ORDER_TOO_OLD'],
     [R.hours, facts({ now: '2026-01-14T16:59:00Z' }), facts({ now: '2026-01-14T17:00:00Z' }), 'OUTSIDE_BUSINESS_HOURS'], // 18:00 Berlin
+    [R.partial, facts({ amount: 3000, refundMinor: 3000 }), facts({ amount: 3000, refundMinor: 2999 }), 'PARTIAL_REFUND_POLICY'],
+    [R.vip, facts({ tier: 'standard' }), facts({ tier: 'vip' }), 'CUSTOMER_TIER_POLICY'],
   ];
   for (const [rule, inside, outside, reason] of cases) {
     const ok = evaluateRefundRules([rule], inside);
@@ -48,7 +53,8 @@ test('each rule kind fires exactly at its boundary and names itself', () => {
     const hit = evaluateRefundRules([rule], outside);
     assert.equal(hit.ruleId, rule.id);
     assert.equal(hit.reason, reason);
-    assert.equal(hit.kind, rule.kind === 'budget-cap' ? 'deny' : 'onExceed' in rule ? rule.onExceed : rule.onOutside);
+    const effect = rule.kind === 'budget-cap' ? 'deny' : 'onExceed' in rule ? rule.onExceed : 'onOutside' in rule ? rule.onOutside : 'onPartial' in rule ? rule.onPartial : rule.onMatch;
+    assert.equal(hit.kind, effect);
   }
 });
 
@@ -100,6 +106,8 @@ test('parseRules rejects malformed rule data with a precise path', () => {
     [[{ ...R.hours, days: ['monday'] }], /days/],
     [[{ ...R.hours, from: '8:00' }], /from: expected HH:MM/],
     [[{ ...R.hours, from: '18:00', to: '08:00' }], /from must be before to/],
+    [[{ ...R.vip, tiers: ['gold'] }], /tiers/],
+    [[{ ...R.partial, onPartial: 'allow' }], /onPartial/],
   ];
   for (const [value, re] of bad) assert.throws(() => parseRules(value, 'policy.rules'), re);
   assert.deepEqual(parseRules(Object.values(R), 'policy.rules'), Object.values(R));

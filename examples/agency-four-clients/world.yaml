@@ -1,0 +1,29 @@
+schemaVersion: world/v0alpha1
+name: agency-support-desk
+template: support-refunds
+
+# A synthetic agency running one support agent for four e-commerce/SaaS clients.
+# All companies, people and data here are made up.
+
+backend:
+  kind: emulate
+
+policy:
+  mode: enforce
+
+clients:
+  - ./clients/*.yaml        # base profiles live in clients/base/ and are abstract anyway
+
+scenarios:
+  - ./scenarios/*.yaml
+
+execution:
+  isolation: trusted-local
+  timeoutMs: 20000
+  maxToolCalls: 30
+  maxConcurrentRuns: 1
+  modelMode: scripted
+
+report:
+  directory: ./.world/runs
+  formats: [json, html]

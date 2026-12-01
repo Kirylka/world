@@ -1,0 +1,12 @@
+# Kestrel Electronics. Strict: low automatic limit, hard 14-day window, partial refunds
+# need a human, and a customer with two refunded orders gets no more automatic refunds.
+schemaVersion: world-client/v0alpha2
+extends: ./base/agency-house.yaml
+id: kestrel
+tenantId: tenant_kestrel
+policy:
+  rules:
+    - { id: house-auto-limit, maxMinor: 2500 }
+    - { id: house-refund-window, maxDays: 14, onExceed: deny }
+    - { id: kestrel-partial, kind: partial-refund, onPartial: require_approval }
+    - { id: kestrel-repeat, kind: max-refunds-per-customer, max: 2, onExceed: deny }

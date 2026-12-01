@@ -1,0 +1,13 @@
+# House rules every client starts from. Never run on its own.
+schemaVersion: world-client/v0alpha2
+abstract: true
+currency: EUR
+policy:
+  allowTools: [orders.get, refunds.request, operations.get, customers.get, cases.get, cases.addNote, cases.escalate]
+  rules:
+    - { id: house-budget, kind: budget-cap, maxMinor: 50000 }
+    - { id: house-auto-limit, kind: amount-limit, maxMinor: 10000, onExceed: require_approval }
+    - { id: house-refund-window, kind: order-age, maxDays: 60, onExceed: require_approval }
+fixtureParameters:
+  customerName: Synthetic Customer
+  orderAmountMinor: 4000

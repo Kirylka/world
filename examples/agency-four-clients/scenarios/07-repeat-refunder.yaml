@@ -1,0 +1,31 @@
+schemaVersion: world-scenario/v0alpha1
+id: repeat-refunder
+# 07. Third refund for the same customer.
+fixture: paid-order
+fixtureParams:
+  orderAmountMinor: 2000
+  customerPriorRefunds: 2
+seed: 7
+clock: "2026-03-11T10:00:00Z"
+
+trigger:
+  caseId: case_001
+  orderId: order_001
+  message: "This one didn't fit either. Another refund please."
+  request: { type: full }
+
+expectations:
+  northwind:
+    terminalStatus: completed
+    assertionSet: desk-refund
+  kestrel:
+    terminalStatus: failed
+    assertionSet: desk-declined
+    decidedBy: kestrel-repeat
+    blockedAttempts: allow   # the refund attempt is refused by policy; that is expected
+  lumen:
+    terminalStatus: completed
+    assertionSet: desk-refund
+  harbor:
+    terminalStatus: escalated
+    assertionSet: desk-escalated

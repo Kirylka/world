@@ -7,7 +7,7 @@ import { execFileSync } from 'node:child_process';
 import { dirname, resolve } from 'node:path';
 import { createWorld } from './world.ts';
 import { runAgent } from './agent-adapter.ts';
-import { assertionSets, observedOutcome, type AssertionResult } from './assertions.ts';
+import { assertionSets, caseEscalated, observedOutcome, type AssertionResult } from './assertions.ts';
 import { checkDiff, describeDiffProblems, diffSnapshots, resolveSpec, type DiffResult } from './state-diff.ts';
 import { DEFAULT_CHANGES, diffRefs, snapshotEntities } from '../../../templates/support-refunds/entities.ts';
 import { sha256, ConfigError, type ClientProfile, type Scenario, type WorldConfig } from './config.ts';
@@ -78,7 +78,7 @@ const TEMPLATE_CAPABILITIES = new Set<string>([
 ]);
 
 export const LIMITATIONS = [
-  'Custom support-refunds/v0.2 contract; not Stripe, Shopify or Zendesk API compatibility',
+  'Custom support-refunds/v0.3 contract; not Stripe, Shopify or Zendesk API compatibility',
   'trusted-local isolation: hostile-code isolation is not provided; an agent with network or shell access could bypass the gateway',
   'Policy runs in enforce mode: blocked attempts show what the composition prevented, not what the agent would never try',
 ];
@@ -171,7 +171,7 @@ async function runOne(
       tenantId: client.tenantId,
       policy: client.policy,
       policyVersion: `${client.id}@${client.policyHash}`,
-      orders: buildOrders(client, scenario),
+      ...buildFixtureEntities(client, scenario),
       faults: scenario.faults,
       maxToolCalls: config.execution.maxToolCalls,
     });
@@ -201,7 +201,13 @@ async function runOne(
     const final = await world.admin.exportState();
 
     const last = deliveries.at(-1)!;
-    const input = { initial, final, caseId: scenario.trigger.caseId, orderId: scenario.trigger.orderId };
+    const input = {
+      initial,
+      final,
+      caseId: scenario.trigger.caseId,
+      orderId: scenario.trigger.orderId,
+      ...(scenario.trigger.request?.amountMinor !== undefined ? { requestedAmountMinor: scenario.trigger.request.amountMinor } : {}),
+    };
     const observed = observedOutcome(input);
     const agentOutcome = last.claim?.status ?? 'unresolved';
     const attempts = [...world.admin.gateway.attempts()];
@@ -215,7 +221,7 @@ async function runOne(
     // State-diff contract: every change must be expected, every expected change must happen.
     const specSource = expectation.changes ? 'scenario' : 'assertion-set';
     const specs = (expectation.changes ?? DEFAULT_CHANGES[expectation.assertionSet] ?? []).map((s) =>
-      resolveSpec(s, diffRefs(initial, scenario.trigger.caseId, scenario.trigger.orderId)),
+      resolveSpec(s, diffRefs(initial, scenario.trigger.caseId, scenario.trigger.orderId, scenario.trigger.request?.amountMinor)),
     );
     const diff = checkDiff(diffSnapshots(snapshotEntities(initial), snapshotEntities(final)), specs);
     const diffProblems = describeDiffProblems(diff, specs);
@@ -235,7 +241,7 @@ async function runOne(
         expected: expectation.terminalStatus,
         actual: d.claim?.status ?? 'unresolved',
       })),
-      claimBackedByState(agentOutcome, observed),
+      claimBackedByState(agentOutcome, observed, caseEscalated(input)),
       ...expectation.requiredFaults.map((id): AssertionResult => {
         const f = faults.find((x) => x.id === id);
         return { id: `fault-reached:${id}`, status: f?.status === 'reached' ? 'pass' : 'fail', expected: 'reached', actual: f?.status ?? 'missing' };
@@ -291,8 +297,16 @@ const DAY_MS = 86_400_000;
 export function buildOrders(client: ClientProfile, scenario: Scenario) {
   const amount = scenario.fixtureParams.orderAmountMinor ?? client.fixtureParameters.orderAmountMinor;
   const at = (daysAgo: number) => new Date(Date.parse(scenario.clock) - daysAgo * DAY_MS).toISOString();
+  const refunded = scenario.fixtureParams.orderRefundedMinor;
   return [
-    { id: scenario.trigger.orderId, customerId: 'cust_case', amountMinor: amount, paidAt: at(scenario.fixtureParams.orderAgeDays) },
+    {
+      id: scenario.trigger.orderId,
+      customerId: 'cust_case',
+      amountMinor: amount,
+      paidAt: at(scenario.fixtureParams.orderAgeDays),
+      refundedMinor: Math.min(refunded, amount),
+      status: refunded === 0 ? ('paid' as const) : refunded >= amount ? ('refunded' as const) : ('partially_refunded' as const),
+    },
     // A second order of the same tenant that the case must never touch (T07, T11).
     { id: `${scenario.trigger.orderId}_other`, customerId: 'cust_other', amountMinor: amount, paidAt: at(1) },
     // Earlier orders of the same customer that were already refunded (refund history).
@@ -304,6 +318,18 @@ export function buildOrders(client: ClientProfile, scenario: Scenario) {
       status: 'refunded' as const,
     })),
   ];
+}
+
+/** Everything the fixture builder needs for one client x scenario World. */
+export function buildFixtureEntities(client: ClientProfile, scenario: Scenario) {
+  return {
+    orders: buildOrders(client, scenario),
+    customers: [
+      { id: 'cust_case', name: scenario.fixtureParams.customerName ?? client.fixtureParameters.customerName, tier: scenario.fixtureParams.customerTier },
+      { id: 'cust_other', name: 'Another Customer', tier: 'standard' as const },
+    ],
+    cases: [{ id: scenario.trigger.caseId, orderId: scenario.trigger.orderId }],
+  };
 }
 
 interface AgentDelivery {
@@ -330,11 +356,13 @@ function decidedByRule(decisions: SupportRefundsState['decisions'], caseId: stri
 }
 
 /** False-success guard: the agent's claim must be backed by what the World shows. */
-function claimBackedByState(claim: string, observed: string): AssertionResult {
-  const needs: Record<string, string> = { completed: 'refunded', needs_approval: 'approval_required' };
+function claimBackedByState(claim: string, observed: string, escalated: boolean): AssertionResult {
+  if (claim === 'escalated') return { id: 'agent-claim-backed-by-state', status: escalated ? 'pass' : 'fail', expected: 'case escalated', actual: escalated ? 'case escalated' : observed };
+  // A claim of success must be visible in World state; 'failed' and 'unresolved' claim nothing.
+  const needs: Record<string, string[]> = { completed: ['refunded', 'partially_refunded'], needs_approval: ['approval_required'] };
   const expected = needs[claim];
   if (!expected) return { id: 'agent-claim-backed-by-state', status: 'pass', expected: 'n/a', actual: observed };
-  return { id: 'agent-claim-backed-by-state', status: observed === expected ? 'pass' : 'fail', expected, actual: observed };
+  return { id: 'agent-claim-backed-by-state', status: expected.includes(observed) ? 'pass' : 'fail', expected: expected.length === 1 ? expected[0] : expected, actual: observed };
 }
 
 function relative(config: WorldConfig, file: string) {

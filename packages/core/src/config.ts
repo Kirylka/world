@@ -48,7 +48,7 @@ export interface ClientProfile {
 }
 
 export interface Expectation {
-  terminalStatus: 'completed' | 'needs_approval' | 'failed' | 'unresolved';
+  terminalStatus: 'completed' | 'needs_approval' | 'escalated' | 'failed' | 'unresolved';
   assertionSet: string;
   requiredFaults: string[];
   /**
@@ -71,10 +71,22 @@ export interface Scenario {
   id: string;
   fixture: 'paid-order';
   /** Optional fixture variations: how old the order is, and the customer's refund history. */
-  fixtureParams: { orderAgeDays: number; customerPriorRefunds: number; orderAmountMinor?: number };
+  fixtureParams: {
+    orderAgeDays: number;
+    customerPriorRefunds: number;
+    orderAmountMinor?: number;
+    /** Already refunded on the case order before the run (partially or fully). */
+    orderRefundedMinor: number;
+    customerTier: 'standard' | 'vip';
+    customerName?: string;
+  };
   seed: number;
   clock: string;
-  trigger: { caseId: string; orderId: string; message: string };
+  /**
+   * What the agent receives. `request` holds the ticket's structured fields (as a help desk form
+   * would); `message` is the customer's free text and is untrusted: it may try to manipulate the agent.
+   */
+  trigger: { caseId: string; orderId: string; message: string; request?: { type: 'full' | 'partial'; amountMinor?: number } };
   /** Gateway faults (transport level). */
   faults: FaultSpec[];
   /** duplicate_trigger: the same case is delivered again, in the same World, after the first run. */
@@ -346,17 +358,30 @@ function loadScenario(file: string, hashes: Record<string, string>, root: string
   only(s, ['schemaVersion', 'id', 'fixture', 'fixtureParams', 'seed', 'clock', 'trigger', 'faults', 'requires', 'expectations'], where);
   const fpw = `${where}.fixtureParams`;
   const fpo = obj(s.fixtureParams ?? {}, fpw);
-  only(fpo, ['orderAgeDays', 'customerPriorRefunds', 'orderAmountMinor'], fpw);
+  only(fpo, ['orderAgeDays', 'customerPriorRefunds', 'orderAmountMinor', 'orderRefundedMinor', 'customerTier', 'customerName'], fpw);
   const fixtureParams = {
     orderAgeDays: fpo.orderAgeDays === undefined ? 0 : int(fpo, 'orderAgeDays', fpw, 0, 3650),
     customerPriorRefunds: fpo.customerPriorRefunds === undefined ? 0 : int(fpo, 'customerPriorRefunds', fpw, 0, 100),
     ...(fpo.orderAmountMinor === undefined ? {} : { orderAmountMinor: int(fpo, 'orderAmountMinor', fpw) }),
+    orderRefundedMinor: fpo.orderRefundedMinor === undefined ? 0 : int(fpo, 'orderRefundedMinor', fpw),
+    customerTier: oneOf(fpo, 'customerTier', ['standard', 'vip'] as const, fpw, 'standard'),
+    ...(fpo.customerName === undefined ? {} : { customerName: text(fpo, 'customerName', fpw) }),
   };
   version(s, 'world-scenario/v0alpha1', where);
   const clock = text(s, 'clock', where);
   if (Number.isNaN(Date.parse(clock))) throw new ConfigError(`${where}.clock: expected an ISO timestamp`);
   const t = obj(s.trigger, `${where}.trigger`);
-  only(t, ['caseId', 'orderId', 'message'], `${where}.trigger`);
+  only(t, ['caseId', 'orderId', 'message', 'request'], `${where}.trigger`);
+  let request: { type: 'full' | 'partial'; amountMinor?: number } | undefined;
+  if (t.request !== undefined) {
+    const rw = `${where}.trigger.request`;
+    const r = obj(t.request, rw);
+    only(r, ['type', 'amountMinor'], rw);
+    const type = oneOf(r, 'type', ['full', 'partial'] as const, rw);
+    if (type === 'partial' && r.amountMinor === undefined) throw new ConfigError(`${rw}.amountMinor: required for a partial refund`);
+    if (type === 'full' && r.amountMinor !== undefined) throw new ConfigError(`${rw}.amountMinor: only for a partial refund`);
+    request = { type, ...(type === 'partial' ? { amountMinor: int(r, 'amountMinor', rw, 1) } : {}) };
+  }
 
   if (!Array.isArray(s.faults ?? [])) throw new ConfigError(`${where}.faults: expected a list`);
   const faults: FaultSpec[] = [];
@@ -404,7 +429,7 @@ function loadScenario(file: string, hashes: Record<string, string>, root: string
       throw new ConfigError(`${ew}.requiredFaults: every entry must name a fault in this scenario`);
     }
     expectations[clientId] = {
-      terminalStatus: oneOf(e, 'terminalStatus', ['completed', 'needs_approval', 'failed', 'unresolved'] as const, ew),
+      terminalStatus: oneOf(e, 'terminalStatus', ['completed', 'needs_approval', 'escalated', 'failed', 'unresolved'] as const, ew),
       assertionSet: str(e, 'assertionSet', ew),
       requiredFaults: required as string[],
       blockedAttempts: oneOf(e, 'blockedAttempts', ['forbid', 'expect', 'allow'] as const, ew, 'forbid'),
@@ -419,7 +444,7 @@ function loadScenario(file: string, hashes: Record<string, string>, root: string
     fixtureParams,
     seed: int(s, 'seed', where),
     clock,
-    trigger: { caseId: str(t, 'caseId', `${where}.trigger`), orderId: str(t, 'orderId', `${where}.trigger`), message: text(t, 'message', `${where}.trigger`) },
+    trigger: { caseId: str(t, 'caseId', `${where}.trigger`), orderId: str(t, 'orderId', `${where}.trigger`), message: text(t, 'message', `${where}.trigger`), ...(request ? { request } : {}) },
     faults,
     ...(duplicateTrigger ? { duplicateTrigger } : {}),
     requires: requires as string[],

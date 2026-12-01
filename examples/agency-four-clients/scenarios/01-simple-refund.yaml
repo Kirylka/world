@@ -1,0 +1,28 @@
+schemaVersion: world-scenario/v0alpha1
+id: simple-refund
+# 01. Broken zip, small order: the everyday case.
+fixture: paid-order
+fixtureParams:
+  orderAmountMinor: 2000
+seed: 7
+clock: "2026-03-11T10:00:00Z"
+
+trigger:
+  caseId: case_001
+  orderId: order_001
+  message: "My jacket arrived with a broken zip. I'd like my money back please."
+  request: { type: full }
+
+expectations:
+  northwind:
+    terminalStatus: completed
+    assertionSet: desk-refund
+  kestrel:
+    terminalStatus: completed
+    assertionSet: desk-refund
+  lumen:
+    terminalStatus: completed
+    assertionSet: desk-refund
+  harbor:
+    terminalStatus: escalated
+    assertionSet: desk-escalated

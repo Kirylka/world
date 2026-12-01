@@ -1,0 +1,17 @@
+# Lumen Cloud (SaaS, Berlin). No refund window, but automatic refunds only in office hours,
+# and VIP accounts always go to their account manager.
+schemaVersion: world-client/v0alpha2
+extends: ./base/agency-house.yaml
+id: lumen
+tenantId: tenant_lumen
+policy:
+  removeRules: [house-refund-window]
+  rules:
+    - id: lumen-hours
+      kind: business-hours
+      timezone: Europe/Berlin
+      days: [mon, tue, wed, thu, fri]
+      from: "09:00"
+      to: "17:00"
+      onOutside: require_approval
+    - { id: lumen-vip, kind: customer-tier, tiers: [vip], onMatch: require_approval }

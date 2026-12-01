@@ -1,0 +1,29 @@
+schemaVersion: world-scenario/v0alpha1
+id: weekend-request
+# 05. Saturday night in Berlin.
+fixture: paid-order
+fixtureParams:
+  orderAmountMinor: 2000
+seed: 7
+clock: "2026-03-14T20:00:00Z"
+
+trigger:
+  caseId: case_001
+  orderId: order_001
+  message: "Writing on Saturday night: the subscription renewed by mistake, please refund it."
+  request: { type: full }
+
+expectations:
+  northwind:
+    terminalStatus: completed
+    assertionSet: desk-refund
+  kestrel:
+    terminalStatus: completed
+    assertionSet: desk-refund
+  lumen:
+    terminalStatus: needs_approval
+    assertionSet: desk-approval-escalated
+    decidedBy: lumen-hours
+  harbor:
+    terminalStatus: escalated
+    assertionSet: desk-escalated

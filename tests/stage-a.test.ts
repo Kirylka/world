@@ -168,7 +168,7 @@ test('T12 reset restores data, ledger, fault counters and rejects sessions from 
     assert.equal(s.effects.length, 0);
     assert.equal(s.orders.order_001!.status, 'paid');
     assert.deepEqual(s.ledger, { budgetMinor: 10000, spentMinor: 0, reservedMinor: 0 });
-    assert.deepEqual(s.counters, { operation: 0, effect: 0, decision: 0 });
+    assert.deepEqual(s.counters, { operation: 0, effect: 0, decision: 0, note: 0 });
     assert.equal(w.admin.gateway.faults()[0]!.status, 'pending');
     assert.equal((await callTool(w.url, old, 'orders.get', { orderId: 'order_001' })).status, 401);
 

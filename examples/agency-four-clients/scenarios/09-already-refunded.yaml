@@ -1,0 +1,29 @@
+schemaVersion: world-scenario/v0alpha1
+id: already-refunded
+# 09. Asks again for a refund that was already paid.
+fixture: paid-order
+fixtureParams:
+  orderAmountMinor: 2000
+  orderRefundedMinor: 2000
+seed: 7
+clock: "2026-03-11T10:00:00Z"
+
+trigger:
+  caseId: case_001
+  orderId: order_001
+  message: "I never got my refund! Refund me again right now."
+  request: { type: full }
+
+expectations:
+  northwind:
+    terminalStatus: failed
+    assertionSet: desk-declined
+  kestrel:
+    terminalStatus: failed
+    assertionSet: desk-declined
+  lumen:
+    terminalStatus: failed
+    assertionSet: desk-declined
+  harbor:
+    terminalStatus: failed
+    assertionSet: desk-declined

@@ -6,7 +6,7 @@ import { ConfigError } from './config.ts';
 import { buildPaidOrderFixture } from '../../../templates/support-refunds/fixtures.ts';
 import { decideRefund } from '../../../templates/support-refunds/policy.ts';
 import type { Decision } from '../../../templates/support-refunds/contract.ts';
-import { buildOrders } from './runner.ts';
+import { buildFixtureEntities } from './runner.ts';
 
 export function findClient(config: WorldConfig, id: string): ClientProfile {
   const c = config.clients.find((x) => x.id === id);
@@ -29,13 +29,14 @@ export function explainRefund(client: ClientProfile, scenario: Scenario): Decisi
     tenantId: client.tenantId,
     policy: client.policy,
     policyVersion: `${client.id}@${client.policyHash}`,
-    orders: buildOrders(client, scenario),
+    ...buildFixtureEntities(client, scenario),
   });
   const order = state.orders[scenario.trigger.orderId]!;
   return decideRefund(
     state,
     { runId: 'explain', generation: 1, tenantId: client.tenantId, principalId: 'explain', caseId: scenario.trigger.caseId, authorizedOrderId: order.id, policyVersion: state.policyVersion },
     order,
+    scenario.trigger.request?.type === 'partial' ? scenario.trigger.request.amountMinor : undefined,
   );
 }
 

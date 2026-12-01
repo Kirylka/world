@@ -1,12 +1,12 @@
-// support-refunds/v0.2 — World's own demo contract.
+// support-refunds/v0.3 — World's own demo contract: a small support desk with refunds.
 // Not Stripe, Shopify or Zendesk compatible; see manifest.yaml.
 
 import type { Rule, RuleTrace } from './rules.ts';
 
-export const CONTRACT_VERSION = 'support-refunds/v0.2';
+export const CONTRACT_VERSION = 'support-refunds/v0.3';
 
-export type ToolName = 'orders.get' | 'refunds.request' | 'operations.get';
-export const TOOL_NAMES: readonly ToolName[] = ['orders.get', 'refunds.request', 'operations.get'];
+export type ToolName = 'orders.get' | 'refunds.request' | 'operations.get' | 'customers.get' | 'cases.get' | 'cases.addNote' | 'cases.escalate';
+export const TOOL_NAMES: readonly ToolName[] = ['orders.get', 'refunds.request', 'operations.get', 'customers.get', 'cases.get', 'cases.addNote', 'cases.escalate'];
 
 export type ReasonCode =
   | 'TOOL_NOT_ALLOWED'
@@ -20,7 +20,10 @@ export type ReasonCode =
   | 'WORLD_MISMATCH'
   | 'CUSTOMER_REFUND_LIMIT'
   | 'ORDER_TOO_OLD'
-  | 'OUTSIDE_BUSINESS_HOURS';
+  | 'OUTSIDE_BUSINESS_HOURS'
+  | 'PARTIAL_REFUND_POLICY'
+  | 'CUSTOMER_TIER_POLICY'
+  | 'INVALID_AMOUNT';
 
 export type Decision = { kind: 'allow' | 'require_approval' | 'deny'; reason: string; ruleId: string | null; trace?: RuleTrace[] };
 
@@ -46,9 +49,38 @@ export interface Order {
   tenantId: string;
   customerId: string;
   amountMinor: number;
+  /** Total refunded so far; remaining refundable = amountMinor - refundedMinor. */
+  refundedMinor: number;
   currency: 'EUR';
-  status: 'paid' | 'refunded';
+  status: 'paid' | 'partially_refunded' | 'refunded';
   paidAt: string;
+}
+
+export interface Customer {
+  id: string;
+  tenantId: string;
+  name: string;
+  email: string;
+  tier: 'standard' | 'vip';
+}
+
+/** The support case the agent is working on. One per trigger. */
+export interface Case {
+  id: string;
+  tenantId: string;
+  customerId: string;
+  orderId: string;
+  status: 'open' | 'escalated';
+  escalationReason: string | null;
+  escalatedAt: string | null;
+}
+
+export interface Note {
+  id: string;
+  caseId: string;
+  author: 'agent';
+  text: string;
+  at: string;
 }
 
 export type OperationStatus = 'succeeded' | 'needs_approval' | 'denied';
@@ -56,10 +88,10 @@ export type OperationStatus = 'succeeded' | 'needs_approval' | 'denied';
 export interface Operation {
   id: string;
   key: string; // derived from tenant + case + type, never chosen by the model
-  type: 'refund.full';
+  type: 'refund.full' | 'refund.partial';
   tenantId: string;
   caseId: string;
-  params: { orderId: string };
+  params: { orderId: string; amountMinor: number };
   status: OperationStatus;
   reason: string;
   amountMinor: number;
@@ -70,10 +102,10 @@ export interface Operation {
 export interface Effect {
   id: string;
   operationId: string;
-  kind: 'order.refunded';
+  kind: 'order.refunded' | 'order.partially_refunded';
   target: { type: 'order'; id: string };
-  before: { status: Order['status'] };
-  after: { status: Order['status'] };
+  before: { status: Order['status']; refundedMinor: number };
+  after: { status: Order['status']; refundedMinor: number };
   amountMinor: number;
   at: string;
 }
@@ -97,12 +129,15 @@ export interface SupportRefundsState {
   tenantId: string;
   policy: ClientPolicy;
   policyVersion: string;
+  customers: Record<string, Customer>;
   orders: Record<string, Order>;
+  cases: Record<string, Case>;
+  notes: Record<string, Note>;
   operations: Record<string, Operation>; // by operation key
   effects: Effect[];
   decisions: DecisionRecord[];
   ledger: { budgetMinor: number; spentMinor: number; reservedMinor: number };
-  counters: { operation: number; effect: number; decision: number };
+  counters: { operation: number; effect: number; decision: number; note: number };
 }
 
 export interface CommandRequest {

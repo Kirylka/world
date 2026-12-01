@@ -1,0 +1,9 @@
+# Northwind Apparel (fashion). Generous: partial refunds are fine, 30-day window with review after.
+schemaVersion: world-client/v0alpha2
+extends: ./base/agency-house.yaml
+id: northwind
+tenantId: tenant_northwind
+policy:
+  removeRules: [house-refund-window]
+  rules:
+    - { id: northwind-window, kind: order-age, maxDays: 30, onExceed: require_approval }

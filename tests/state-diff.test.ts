@@ -149,7 +149,7 @@ test('end to end: a refund where the scenario expected approval fails with the e
   assert.deepEqual(
     diffReasons.map((x) => x.replace(/\(.*\)/, '').trim()).sort(),
     [
-      'state-diff: missing: operation where {"caseId":"case_001","type":"refund.full","status":"needs_approval","params.orderId":"order_001"} added',
+      'state-diff: missing: operation where {"caseId":"case_001","status":"needs_approval","params.orderId":"order_001","amountMinor":3500} added',
       'state-diff: unexpected: effect eff_0001 added',
       'state-diff: unexpected: ledger ledger modified',
       'state-diff: unexpected: operation op_0001 added',
