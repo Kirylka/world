@@ -4,7 +4,7 @@
 import { parseArgs } from 'node:util';
 import { existsSync } from 'node:fs';
 import { resolve } from 'node:path';
-import { loadConfig, ConfigError } from '../../core/src/config.ts';
+import { loadConfig, ConfigError, defaultConfigPath } from '../../core/src/config.ts';
 import { runMatrix, exitCodeFor } from '../../core/src/runner.ts';
 import { formatTerminal, writeReports } from '../../report/src/index.ts';
 import { compareBatches, formatComparison, loadBatch } from '../../report/src/compare.ts';
@@ -17,15 +17,15 @@ import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 const USAGE = `Usage:
-  world test --config <world.yaml> --agent <agent file or executable> [--trials <n>] [--out <dir>] [--json]
-  world validate --config <world.yaml>
-  world compare --baseline <results dir> --candidate <results dir> [--json | --markdown]
-  world report <results dir> [--html | --markdown | --junit <file>]
-  world trace <results dir> [--client <id>] [--scenario <id>]   writes and prints offline trace files
-  world policy show --config <world.yaml> [--client <id>]
-  world policy explain --config <world.yaml> --client <id> --scenario <id>
+  pirx test --config <pirx.yaml> --agent <agent file or executable> [--trials <n>] [--out <dir>] [--json]
+  pirx validate --config <pirx.yaml>
+  pirx compare --baseline <results dir> --candidate <results dir> [--json | --markdown]
+  pirx report <results dir> [--html | --markdown | --junit <file>]
+  pirx trace <results dir> [--client <id>] [--scenario <id>]   writes and prints offline trace files
+  pirx policy show --config <pirx.yaml> [--client <id>]
+  pirx policy explain --config <pirx.yaml> --client <id> --scenario <id>
 
-A results dir is one batch written by \`world test\`, or a directory of batches (the newest is used).
+A results dir is one batch written by \`pirx test\`, or a directory of batches (the newest is used).
 
 Exit codes: 0 pass, 1 failures found, 2 config or infrastructure error, 3 inconclusive, 4 unsupported.`;
 
@@ -41,7 +41,7 @@ async function main(argv: string[]): Promise<number> {
   const { values, positionals } = parseArgs({
     args: rest,
     options: {
-      config: { type: 'string', default: 'world.yaml' },
+      config: { type: 'string' },
       agent: { type: 'string' },
       out: { type: 'string' },
       json: { type: 'boolean', default: false },
@@ -72,7 +72,7 @@ async function main(argv: string[]): Promise<number> {
     if (values.markdown) console.log(markdownSummary(reports));
     else if (values.html) {
       const p = join(dir, 'report.html');
-      writeFileSync(p, renderHtml(reports, { title: 'World test report', generatedAt: new Date().toISOString(), exitCode }));
+      writeFileSync(p, renderHtml(reports, { title: 'Pirx test report', generatedAt: new Date().toISOString(), exitCode }));
       console.log(p);
     } else console.log(formatTerminal(reports));
     return exitCode;
@@ -93,7 +93,7 @@ async function main(argv: string[]): Promise<number> {
     return 0;
   }
 
-  const config = loadConfig(values.config!);
+  const config = loadConfig(values.config ?? defaultConfigPath());
 
   if (command === 'policy') {
     const sub = positionals[0];
@@ -111,7 +111,7 @@ async function main(argv: string[]): Promise<number> {
       const expected = scenario.expectations[client.id]?.decidedBy;
       return expected && expected !== decision.ruleId ? 1 : 0;
     }
-    throw new ConfigError('usage: world policy show|explain ...');
+    throw new ConfigError('usage: pirx policy show|explain ...');
   }
 
   if (command === 'validate') {
@@ -141,7 +141,7 @@ main(process.argv.slice(2)).then(
   (code) => process.exit(code),
   (error) => {
     if (error instanceof ConfigError) console.error(`config error: ${error.message}`);
-    else console.error(process.env.WORLD_DEBUG ? error : `error: ${(error as Error)?.message ?? error}`);
+    else console.error(process.env.PIRX_DEBUG || process.env.WORLD_DEBUG ? error : `error: ${(error as Error)?.message ?? error}`);
     process.exit(2);
   },
 );

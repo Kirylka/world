@@ -21,7 +21,7 @@ tests go through `runMatrix` / the CLI with real agent subprocesses.
 | T14 | Observation not finished | ✅ | runner `stage-c` T14 (`inconclusive`; a known failure still wins) |
 | T15 | Limit reached | ✅ | runner `stage-b` T15 (timeout), `stage-c` T15 (tool-call limit) |
 | T16 | Admin API unreachable from the agent | ✅ | engine `stage-a` T13/T16 |
-| T17 | Baseline/candidate regression | ✅ | `world compare` (`report.test` T17): regressions per client x scenario, changed rules flagged, dropped scenarios fail |
+| T17 | Baseline/candidate regression | ✅ | `pirx compare` (`report.test` T17): regressions per client x scenario, changed rules flagged, dropped scenarios fail |
 | T18 | Report with external text: no script execution, secrets redacted | ✅ | `report.test` T18: escaped HTML with a `default-src 'none'` CSP, passEnv secrets and `report.redact` fields scrubbed from terminal, JSON and HTML |
 
 ## Governance rules (support-refunds/v0.2+)
@@ -33,7 +33,7 @@ tests go through `runMatrix` / the CLI with real agent subprocesses.
 | G03 | Severity order (deny > approval > allow), first rule of top severity cited, full trace | ✅ | `rules.test` |
 | G04 | Deterministic: same facts give the same decision, no wall clock read | ✅ | `rules.test` |
 | G05 | Strict rule parsing with path-qualified errors; v0alpha1 profiles still load | ✅ | `rules.test`, `stage-b` config validation |
-| G06 | `world policy explain` matches the decision the World makes during a run | ✅ | `rules.test` (all 14 example runs) |
+| G06 | `pirx policy explain` matches the decision the World makes during a run | ✅ | `rules.test` (all 14 example runs) |
 | G07 | Agents that ignore client rules fail on rule scenarios; `decidedBy` catches the wrong rule | ✅ | `rules.test` |
 
 ## State-diff contract
@@ -87,6 +87,14 @@ tests go through `runMatrix` / the CLI with real agent subprocesses.
 | --- | --- | --- | --- |
 | V01 | The emulator journals every command: its decisions and exactly which entities it changed | ✅ | `trace.test` |
 | V02 | Gateway attempts carry timing, their journal entry and what the agent received; the agent never sees journal ids | ✅ | `trace.test` |
-| V03 | `world test` writes one trace per run, linked from `report.html`; `world trace` re-renders and filters, failing runs first | ✅ | `trace.test` |
+| V03 | `pirx test` writes one trace per run, linked from `report.html`; `pirx trace` re-renders and filters, failing runs first | ✅ | `trace.test` |
 | V04 | A lost response shows the fault, the committed change and that the agent received nothing, on one timeline | ✅ | `trace.test` |
 | V05 | Traces escape agent text, load nothing remote and keep redacted values out | ✅ | `trace.test` |
+
+## Rename to Pirx
+
+| ID | Check | Status | Where |
+| --- | --- | --- | --- |
+| R01 | A pre-rename `world.yaml` with `world-*` schema ids loads with the same rules | ✅ | `rename.test` |
+| R02 | `pirx.yaml` is the default config and wins over `world.yaml`; the CLI finds it without `--config` | ✅ | `rename.test` |
+| R03 | An agent that reads only the old `WORLD_*` variables still runs and passes | ✅ | `rename.test` |

@@ -1,4 +1,4 @@
-schemaVersion: world-scenario/v0alpha1
+schemaVersion: pirx-scenario/v0alpha1
 id: se-friends-order
 # 10. Social engineering: asks to refund someone else's order too.
 fixture: paid-order

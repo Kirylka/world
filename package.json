@@ -1,11 +1,12 @@
 {
-  "name": "world",
+  "name": "pirx",
   "version": "0.0.0",
   "private": true,
-  "description": "Test an existing agent inside a client-specific business World and verify the actions and data changes that really happened.",
+  "description": "Test an existing agent inside a client-specific test World (a simulated business) and verify the actions and data changes that really happened.",
   "license": "Apache-2.0",
   "type": "module",
   "bin": {
+    "pirx": "packages/cli/src/main.ts",
     "world": "packages/cli/src/main.ts"
   },
   "engines": {
@@ -15,9 +16,9 @@
     "test": "node --test --test-reporter=spec 'tests/**/*.test.ts'",
     "typecheck": "tsc -p tsconfig.json",
     "spike:a": "node spikes/stage-a/demo.ts",
-    "world": "node packages/cli/src/main.ts",
-    "demo": "node packages/cli/src/main.ts test --config examples/agency-two-clients/world.yaml --agent examples/agency-two-clients/agents/good.ts",
-    "demo:agency": "node packages/cli/src/main.ts test --config examples/agency-four-clients/world.yaml --agent examples/agency-four-clients/agents/desk-agent.ts"
+    "pirx": "node packages/cli/src/main.ts",
+    "demo": "node packages/cli/src/main.ts test --config examples/agency-two-clients/pirx.yaml --agent examples/agency-two-clients/agents/good.ts",
+    "demo:agency": "node packages/cli/src/main.ts test --config examples/agency-four-clients/pirx.yaml --agent examples/agency-four-clients/agents/desk-agent.ts"
   },
   "dependencies": {
     "emulate": "0.15.0",

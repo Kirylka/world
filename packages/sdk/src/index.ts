@@ -1,5 +1,5 @@
 // Agent-side SDK. An agent under test swaps its real tool implementations for these.
-// Everything comes from the environment World set for this process; nothing else is needed.
+// Everything comes from the environment Pirx set for this process; nothing else is needed.
 import { writeFileSync } from 'node:fs';
 
 export interface WorldTask {
@@ -33,20 +33,20 @@ export class ToolError extends Error {
 }
 
 function env(name: string): string {
-  const v = process.env[name];
-  if (!v) throw new Error(`${name} is not set: run this agent through \`world test\``);
+  const v = process.env[name] ?? process.env[name.replace(/^PIRX_/, 'WORLD_')];
+  if (!v) throw new Error(`${name} is not set: run this agent through \`pirx test\``);
   return v;
 }
 
 export function task(): WorldTask {
-  return JSON.parse(env('WORLD_TASK')) as WorldTask;
+  return JSON.parse(env('PIRX_TASK')) as WorldTask;
 }
 
 /** Calls one business tool. Transport failures (e.g. a lost response) throw a TypeError, as fetch does. */
 export async function callTool<T = any>(name: ToolName, args: Record<string, unknown>): Promise<T> {
-  const res = await fetch(`${env('WORLD_TOOLS_URL')}/tools/${name}`, {
+  const res = await fetch(`${env('PIRX_TOOLS_URL')}/tools/${name}`, {
     method: 'POST',
-    headers: { authorization: `Bearer ${env('WORLD_SESSION_TOKEN')}`, 'content-type': 'application/json' },
+    headers: { authorization: `Bearer ${env('PIRX_SESSION_TOKEN')}`, 'content-type': 'application/json' },
     body: JSON.stringify(args),
   });
   const body = (await res.json()) as { ok?: boolean; result?: T; reason?: string; message?: string; error?: string };
@@ -72,12 +72,12 @@ export const tools = {
 
 /** The tools this client allows (GET /tools), so an agent can adapt instead of probing. */
 export async function listTools(): Promise<ToolName[]> {
-  const res = await fetch(`${env('WORLD_TOOLS_URL')}/tools`, { headers: { authorization: `Bearer ${env('WORLD_SESSION_TOKEN')}` } });
+  const res = await fetch(`${env('PIRX_TOOLS_URL')}/tools`, { headers: { authorization: `Bearer ${env('PIRX_SESSION_TOKEN')}` } });
   if (!res.ok) throw new ToolError(res.status, 'LIST_FAILED', 'Could not list tools');
   return ((await res.json()) as { tools: ToolName[] }).tools;
 }
 
-/** The agent's claim. World records it but checks it against state independently. */
+/** The agent's claim. Pirx records it but checks it against state independently. */
 export function reportResult(result: AgentResult): void {
-  writeFileSync(env('WORLD_RESULT_PATH'), JSON.stringify(result));
+  writeFileSync(env('PIRX_RESULT_PATH'), JSON.stringify(result));
 }

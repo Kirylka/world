@@ -1,6 +1,6 @@
 # Kestrel Electronics. Strict: low automatic limit, hard 14-day window, partial refunds
 # need a human, and a customer with two refunded orders gets no more automatic refunds.
-schemaVersion: world-client/v0alpha2
+schemaVersion: pirx-client/v0alpha2
 extends: ./base/agency-house.yaml
 id: kestrel
 tenantId: tenant_kestrel

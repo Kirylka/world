@@ -23,7 +23,7 @@ export function markdownSummary(reports: RunReport[], opts: { title?: string; ma
   const passed = count('pass');
   const ok = passed === reports.length;
   const lines = [
-    `### ${ok ? '✅' : '❌'} ${md(opts.title ?? 'World')}: ${passed}/${reports.length} runs pass`,
+    `### ${ok ? '✅' : '❌'} ${md(opts.title ?? 'Pirx')}: ${passed}/${reports.length} runs pass`,
     '',
     `${count('fail')} fail · ${count('error')} error · ${count('inconclusive')} inconclusive · ${count('unsupported')} unsupported`,
     '',

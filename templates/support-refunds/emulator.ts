@@ -20,7 +20,7 @@ import { diffSnapshots } from '../../packages/core/src/state-diff.ts';
  * support-refunds as an Emulate custom emulator.
  *
  * Routes here are NOT the agent plane. The runtime is created with `listen: false`,
- * so only in-process trusted code (World's gateway and runner) can reach them.
+ * so only in-process trusted code (Pirx's gateway and runner) can reach them.
  *   POST /_world/command      one serialized business command with a trusted context
  *   GET  /_world/admin/state  full state for assertions (control plane)
  */

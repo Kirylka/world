@@ -1,6 +1,6 @@
 version: 2.1
 description: >
-  Run an agent in client-specific test Worlds with World (open source, self-hosted).
+  Run an agent in client-specific test Worlds with Pirx (open source, self-hosted).
   Fails the job on a bad verdict, compares with the last passing run on the main branch,
   and stores the HTML report, a markdown summary and JUnit results.
 display:
@@ -8,7 +8,7 @@ display:
 
 executors:
   node:
-    description: Node 24 (World needs Node 24 or newer).
+    description: Node 24 (Pirx needs Node 24 or newer).
     parameters:
       image:
         type: string
@@ -18,57 +18,57 @@ executors:
 
 commands:
   install:
-    description: Install World. Uses a checkout already in the workspace, or clones it.
+    description: Install Pirx. Uses a checkout already in the workspace, or clones it.
     parameters:
-      world-path:
-        description: Path to a World checkout in the workspace (e.g. "." when testing World itself). Empty clones world-repo.
+      pirx-path:
+        description: Path to a Pirx checkout in the workspace (e.g. "." when testing Pirx itself). Empty clones pirx-repo.
         type: string
         default: ''
-      world-repo:
+      pirx-repo:
         type: string
         default: https://github.com/Kirylka/world.git
-      world-ref:
-        description: Branch or tag of World to clone.
+      pirx-ref:
+        description: Branch or tag of Pirx to clone.
         type: string
         default: main
     steps:
       - run:
-          name: Install World
+          name: Install Pirx
           environment:
-            WORLD_PATH: << parameters.world-path >>
-            WORLD_REPO: << parameters.world-repo >>
-            WORLD_REF: << parameters.world-ref >>
+            PIRX_PATH: << parameters.pirx-path >>
+            PIRX_REPO: << parameters.pirx-repo >>
+            PIRX_REF: << parameters.pirx-ref >>
           command: |
-            if [ -n "$WORLD_PATH" ]; then home="$(cd "$WORLD_PATH" && pwd)"; else
-              home="$HOME/.world-cli"
-              rm -rf "$home" && git clone --depth 1 --branch "$WORLD_REF" "$WORLD_REPO" "$home"
+            if [ -n "$PIRX_PATH" ]; then home="$(cd "$PIRX_PATH" && pwd)"; else
+              home="$HOME/.pirx-cli"
+              rm -rf "$home" && git clone --depth 1 --branch "$PIRX_REF" "$PIRX_REPO" "$home"
             fi
             (cd "$home" && npm ci --omit=dev --no-audit --no-fund >/dev/null)
-            echo "export WORLD_HOME='$home'" >> "$BASH_ENV"
+            echo "export PIRX_HOME='$home'" >> "$BASH_ENV"
             node --version
 
   test:
-    description: Run world test, compare with the baseline, store reports, fail on a bad verdict.
+    description: Run pirx test, compare with the baseline, store reports, fail on a bad verdict.
     parameters:
       config:
-        description: Path to world.yaml.
+        description: Path to pirx.yaml.
         type: string
       agent:
         description: Agent file or executable to test.
         type: string
       trials:
-        description: Repetitions per client x scenario (pass^k). Empty uses world.yaml.
+        description: Repetitions per client x scenario (pass^k). Empty uses pirx.yaml.
         type: string
         default: ''
       out:
         type: string
-        default: .world/ci
+        default: .pirx/ci
       baseline-branch:
         description: Passing runs on this branch become the baseline (kept in the CircleCI cache).
         type: string
         default: main
       baseline-key:
-        description: Cache namespace, for several World suites in one project.
+        description: Cache namespace, for several Pirx suites in one project.
         type: string
         default: default
       fail-on-regression:
@@ -76,11 +76,11 @@ commands:
         default: true
     steps:
       - restore_cache:
-          name: Restore World baseline
+          name: Restore Pirx baseline
           keys:
-            - world-baseline-<< parameters.baseline-key >>-
+            - pirx-baseline-<< parameters.baseline-key >>-
       - run:
-          name: World test
+          name: Pirx test
           environment:
             IN_CONFIG: << parameters.config >>
             IN_AGENT: << parameters.agent >>
@@ -89,41 +89,41 @@ commands:
             IN_BASELINE: cache
             NO_COLOR: '1'
           command: |
-            # The cache restores to the same path on every branch; World only reads it here.
-            WORLD_CLI="$WORLD_HOME/packages/cli/src/main.ts" bash "$WORLD_HOME/integrations/run.sh"
+            # The cache restores to the same path on every branch; Pirx only reads it here.
+            PIRX_CLI="$PIRX_HOME/packages/cli/src/main.ts" bash "$PIRX_HOME/integrations/run.sh"
             cat "<< parameters.out >>/comment.md"
       - store_test_results:
           path: << parameters.out >>/junit
       - store_artifacts:
           path: << parameters.out >>/candidate
-          destination: world-report
+          destination: pirx-report
       - store_artifacts:
           path: << parameters.out >>/comment.md
-          destination: world-summary.md
+          destination: pirx-summary.md
       - when:
           condition:
             equal: [<< parameters.baseline-branch >>, << pipeline.git.branch >>]
           steps:
             - save_cache:
-                name: Save World baseline (only written after a fully passing run)
-                key: world-baseline-<< parameters.baseline-key >>-{{ .Revision }}-{{ epoch }}
+                name: Save Pirx baseline (only written after a fully passing run)
+                key: pirx-baseline-<< parameters.baseline-key >>-{{ .Revision }}-{{ epoch }}
                 paths:
                   - << parameters.out >>/baseline
       - run:
-          name: World verdict
+          name: Pirx verdict
           environment:
             OUT: << parameters.out >>
             FAIL_ON_REGRESSION: << parameters.fail-on-regression >>
           command: |
             code="$(sed -n 's/^exit-code=//p' "$OUT/outputs.env")"
             cmp="$(sed -n 's/^compare-exit-code=//p' "$OUT/outputs.env")"
-            if [ "$code" != "0" ]; then echo "world test exited ${code:-?} (1 failures, 2 config/infra error, 3 inconclusive, 4 unsupported)"; exit "${code:-2}"; fi
+            if [ "$code" != "0" ]; then echo "pirx test exited ${code:-?} (1 failures, 2 config/infra error, 3 inconclusive, 4 unsupported)"; exit "${code:-2}"; fi
             if [ "$FAIL_ON_REGRESSION" = "true" ] && [ "$cmp" = "1" ]; then echo "regressions against the baseline"; exit 1; fi
-            echo "World: all runs pass"
+            echo "Pirx: all runs pass"
 
 jobs:
   test:
-    description: Check out, install World and run world/test.
+    description: Check out, install Pirx and run pirx/test.
     executor:
       name: node
       image: << parameters.image >>
@@ -138,10 +138,10 @@ jobs:
       trials:
         type: string
         default: ''
-      world-path:
+      pirx-path:
         type: string
         default: ''
-      world-ref:
+      pirx-ref:
         type: string
         default: main
       baseline-branch:
@@ -156,8 +156,8 @@ jobs:
     steps:
       - checkout
       - install:
-          world-path: << parameters.world-path >>
-          world-ref: << parameters.world-ref >>
+          pirx-path: << parameters.pirx-path >>
+          pirx-ref: << parameters.pirx-ref >>
       - test:
           config: << parameters.config >>
           agent: << parameters.agent >>
@@ -172,10 +172,10 @@ examples:
     usage:
       version: 2.1
       orbs:
-        world: kirylka/world@0.1.0
+        pirx: kirylka/pirx@0.1.0
       workflows:
         agents:
           jobs:
-            - world/test:
-                config: world/world.yaml
+            - pirx/test:
+                config: pirx.yaml
                 agent: agents/support.ts

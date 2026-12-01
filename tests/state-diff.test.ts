@@ -15,7 +15,7 @@ import { runMatrix } from '../packages/core/src/runner.ts';
 import { findClient, findScenario } from '../packages/core/src/explain.ts';
 
 const EXAMPLE = resolve('examples/agency-two-clients');
-const CONFIG = join(EXAMPLE, 'world.yaml');
+const CONFIG = join(EXAMPLE, 'pirx.yaml');
 const agent = (name: string) => join(EXAMPLE, 'agents', `${name}.ts`);
 
 function world(maxAuto = 5000): SupportRefundsState {
@@ -120,9 +120,9 @@ test('change specs are parsed strictly', () => {
   cpSync(EXAMPLE, dir, { recursive: true, filter: (s) => !s.includes('.world') });
   const f = join(dir, 'scenarios/repeat-refunder.yaml');
   writeFileSync(f, readFileSync(f, 'utf8').replace('status: needs_approval, reason', 'status: needs_approval, reasn'));
-  assert.doesNotThrow(() => loadConfig(join(dir, 'world.yaml'))); // field names inside where are data
+  assert.doesNotThrow(() => loadConfig(join(dir, 'pirx.yaml'))); // field names inside where are data
   writeFileSync(f, readFileSync(f, 'utf8').replace('$case.amountMinor', '$case.total'));
-  assert.throws(() => loadConfig(join(dir, 'world.yaml')), (e: Error) => e instanceof ConfigError && /expectations\.alpha\.changes\[0\]\.where\.amountMinor: unknown reference \$case\.total/.test(e.message));
+  assert.throws(() => loadConfig(join(dir, 'pirx.yaml')), (e: Error) => e instanceof ConfigError && /expectations\.alpha\.changes\[0\]\.where\.amountMinor: unknown reference \$case\.total/.test(e.message));
 });
 
 test('every example run has a clean state diff, and the scenario-level contract is used', async () => {

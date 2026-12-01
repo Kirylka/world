@@ -1,4 +1,4 @@
-// support-refunds/v0.3 — World's own demo contract: a small support desk with refunds.
+// support-refunds/v0.3 — Pirx's own demo contract: a small support desk with refunds.
 // Not Stripe, Shopify or Zendesk compatible; see manifest.yaml.
 
 import type { Rule, RuleTrace } from './rules.ts';

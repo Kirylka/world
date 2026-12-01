@@ -1,5 +1,5 @@
 # Northwind Apparel (fashion). Generous: partial refunds are fine, 30-day window with review after.
-schemaVersion: world-client/v0alpha2
+schemaVersion: pirx-client/v0alpha2
 extends: ./base/agency-house.yaml
 id: northwind
 tenantId: tenant_northwind

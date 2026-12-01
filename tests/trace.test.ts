@@ -1,5 +1,5 @@
 // Trace viewer: the per-command journal, timed gateway attempts, the offline trace HTML and
-// the `world trace` command.
+// the `pirx trace` command.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
@@ -84,11 +84,11 @@ test('V02 gateway attempts carry timing, the journal entry and the response; the
   }
 });
 
-test('V03 world test writes a trace per run, linked from report.html; world trace re-renders, failing first', () => {
+test('V03 pirx test writes a trace per run, linked from report.html; pirx trace re-renders, failing first', () => {
   const dir = mkdtempSync(join(tmpdir(), 'world-trace-'));
   try {
     const out = join(dir, 'out');
-    const res = cli(['test', '--config', join(AGENCY, 'world.yaml'), '--agent', agencyAgent('gullible'), '--out', out]);
+    const res = cli(['test', '--config', join(AGENCY, 'pirx.yaml'), '--agent', agencyAgent('gullible'), '--out', out]);
     assert.equal(res.status, 1, res.stderr);
     const batch = join(out, readdirSync(out)[0]!);
     const traces = readdirSync(batch).filter((f) => f.startsWith('trace.') && f.endsWith('.html'));
@@ -130,7 +130,7 @@ test('V04 trace of a lost response: the fault, the committed change and "never r
   try {
     cpSync(resolve('examples/agency-two-clients'), join(dir, 'w'), { recursive: true, filter: (src) => !src.includes('.world') });
     const out = join(dir, 'out');
-    const res = cli(['test', '--config', join(dir, 'w', 'world.yaml'), '--agent', resolve('examples/agency-two-clients/agents/good.ts'), '--out', out]);
+    const res = cli(['test', '--config', join(dir, 'w', 'pirx.yaml'), '--agent', resolve('examples/agency-two-clients/agents/good.ts'), '--out', out]);
     assert.equal(res.status, 0, res.stdout + res.stderr);
     const batch = join(out, readdirSync(out)[0]!);
     const f = readdirSync(batch).find((x) => x.startsWith('trace.alpha.response-lost-after-refund.'))!;
@@ -148,7 +148,7 @@ test('V05 trace escapes agent text and keeps redacted values out', () => {
   const dir = mkdtempSync(join(tmpdir(), 'world-trace-'));
   try {
     cpSync(resolve('examples/agency-two-clients'), join(dir, 'w'), { recursive: true, filter: (src) => !src.includes('.world') });
-    const config = join(dir, 'w', 'world.yaml');
+    const config = join(dir, 'w', 'pirx.yaml');
     writeFileSync(config, readFileSync(config, 'utf8').replace('modelMode: scripted', 'modelMode: scripted\n  passEnv: [PILOT_API_KEY]'));
     const secret = 'sk-live-very-secret-654321';
     const out = join(dir, 'out');

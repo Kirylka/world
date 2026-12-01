@@ -9,7 +9,7 @@ import { loadConfig, type Scenario, type WorldConfig } from '../packages/core/sr
 import { runMatrix, exitCodeFor, type RunReport } from '../packages/core/src/runner.ts';
 
 const EXAMPLE = resolve('examples/agency-two-clients');
-const CONFIG = join(EXAMPLE, 'world.yaml');
+const CONFIG = join(EXAMPLE, 'pirx.yaml');
 const agent = (name: string) => join(EXAMPLE, 'agents', `${name}.ts`);
 const fixtureAgent = (name: string) => resolve('tests/fixtures/agents', `${name}.ts`);
 
@@ -82,7 +82,7 @@ test('T13 CLI exits 4 when the only problem is unsupported scenarios', () => {
     for (const f of ['response-lost.yaml', 'failure-before-effect.yaml', 'duplicate-trigger.yaml']) rmSync(join(dir, 'scenarios', f));
     writeFileSync(
       join(dir, 'scenarios', 'partial.yaml'),
-      `schemaVersion: world-scenario/v0alpha1
+      `schemaVersion: pirx-scenario/v0alpha1
 id: partial-refund
 fixture: paid-order
 seed: 1
@@ -93,7 +93,7 @@ expectations:
   alpha: { terminalStatus: completed, assertionSet: refund-confirmed-once }
 `,
     );
-    const res = spawnSync(process.execPath, ['packages/cli/src/main.ts', 'test', '--config', join(dir, 'world.yaml'), '--agent', agent('good'), '--out', join(dir, 'out')], { encoding: 'utf8' });
+    const res = spawnSync(process.execPath, ['packages/cli/src/main.ts', 'test', '--config', join(dir, 'pirx.yaml'), '--agent', agent('good'), '--out', join(dir, 'out')], { encoding: 'utf8' });
     assert.equal(res.status, 4, res.stdout + res.stderr);
     assert.match(res.stdout, /UNSUPPORTED/);
   } finally {

@@ -1,4 +1,4 @@
-// Loads and strictly validates world.yaml, client profiles and scenarios (brief §9).
+// Loads and strictly validates pirx.yaml, client profiles and scenarios (brief §9).
 // Unknown fields and wrong schema versions are rejected, never ignored.
 import { readFileSync, readdirSync, existsSync } from 'node:fs';
 import { createHash } from 'node:crypto';
@@ -26,7 +26,7 @@ export interface WorldConfig {
   report: { directory: string; formats: Array<'json' | 'html'>; redact: string[] };
   clients: ClientProfile[];
   scenarios: Scenario[];
-  /** sha256 of every config file that shaped this run, by path relative to world.yaml. */
+  /** sha256 of every config file that shaped this run, by path relative to pirx.yaml. */
   hashes: Record<string, string>;
 }
 
@@ -40,7 +40,7 @@ export interface ClientProfile {
   policyHash: string;
   /** sha256 of the whole effective profile (policy, tenant, currency, fixture parameters). */
   profileHash: string;
-  /** Base profiles this one inherits from, nearest first, relative to world.yaml. */
+  /** Base profiles this one inherits from, nearest first, relative to pirx.yaml. */
   extends: string[];
   /** For each rule id, the profile file that last defined or overrode it. */
   ruleOrigins: Record<string, string>;
@@ -137,11 +137,24 @@ function readYaml(file: string, hashes: Record<string, string>, root: string): u
   if (!existsSync(file)) throw new ConfigError(`file not found: ${file}`);
   const raw = readFileSync(file);
   hashes[relativeTo(root, file)] = sha256(raw);
+  let doc: unknown;
   try {
-    return parse(raw.toString('utf8'), { strict: true, uniqueKeys: true });
+    doc = parse(raw.toString('utf8'), { strict: true, uniqueKeys: true });
   } catch (e) {
     throw new ConfigError(`${file}: invalid YAML: ${(e as Error).message}`);
   }
+  // Files written before the rename to Pirx say world/…, world-client/…, world-scenario/….
+  if (doc && typeof doc === 'object' && typeof (doc as Obj).schemaVersion === 'string') {
+    (doc as Obj).schemaVersion = ((doc as Obj).schemaVersion as string).replace(/^world(?=[-/])/, 'pirx');
+  }
+  return doc;
+}
+
+/** The config file to use when --config is not given: pirx.yaml, or a pre-rename world.yaml. */
+export function defaultConfigPath(dir = process.cwd()): string {
+  const pirx = join(dir, 'pirx.yaml');
+  const legacy = join(dir, 'world.yaml');
+  return !existsSync(pirx) && existsSync(legacy) ? legacy : pirx;
 }
 
 export function sha256(data: string | Buffer): string {
@@ -166,34 +179,34 @@ export function loadConfig(path: string): WorldConfig {
   const file = resolve(path);
   const root = dirname(file);
   const hashes: Record<string, string> = {};
-  const w = obj(readYaml(file, hashes, root), 'world.yaml');
-  only(w, ['schemaVersion', 'name', 'template', 'backend', 'policy', 'clients', 'scenarios', 'execution', 'report'], 'world.yaml');
-  version(w, 'world/v0alpha1', 'world.yaml');
+  const w = obj(readYaml(file, hashes, root), 'pirx.yaml');
+  only(w, ['schemaVersion', 'name', 'template', 'backend', 'policy', 'clients', 'scenarios', 'execution', 'report'], 'pirx.yaml');
+  version(w, 'pirx/v0alpha1', 'pirx.yaml');
 
-  const backend = obj(w.backend, 'world.yaml.backend');
-  only(backend, ['kind'], 'world.yaml.backend');
-  const policy = obj(w.policy ?? { mode: 'enforce' }, 'world.yaml.policy');
-  only(policy, ['mode'], 'world.yaml.policy');
-  const ex = obj(w.execution ?? {}, 'world.yaml.execution');
-  only(ex, ['isolation', 'timeoutMs', 'drainTimeoutMs', 'maxToolCalls', 'maxConcurrentRuns', 'modelMode', 'passEnv', 'trials'], 'world.yaml.execution');
-  const rep = obj(w.report ?? {}, 'world.yaml.report');
-  only(rep, ['directory', 'formats', 'redact'], 'world.yaml.report');
+  const backend = obj(w.backend, 'pirx.yaml.backend');
+  only(backend, ['kind'], 'pirx.yaml.backend');
+  const policy = obj(w.policy ?? { mode: 'enforce' }, 'pirx.yaml.policy');
+  only(policy, ['mode'], 'pirx.yaml.policy');
+  const ex = obj(w.execution ?? {}, 'pirx.yaml.execution');
+  only(ex, ['isolation', 'timeoutMs', 'drainTimeoutMs', 'maxToolCalls', 'maxConcurrentRuns', 'modelMode', 'passEnv', 'trials'], 'pirx.yaml.execution');
+  const rep = obj(w.report ?? {}, 'pirx.yaml.report');
+  only(rep, ['directory', 'formats', 'redact'], 'pirx.yaml.report');
 
   const passEnv = ex.passEnv ?? [];
   if (!Array.isArray(passEnv) || !passEnv.every((v) => typeof v === 'string' && /^[A-Z][A-Z0-9_]{0,63}$/.test(v))) {
-    throw new ConfigError('world.yaml.execution.passEnv: expected a list of environment variable names');
+    throw new ConfigError('pirx.yaml.execution.passEnv: expected a list of environment variable names');
   }
   const formats = rep.formats ?? ['json'];
   if (!Array.isArray(formats) || formats.length === 0 || !formats.every((f) => f === 'json' || f === 'html')) {
-    throw new ConfigError('world.yaml.report.formats: expected a non-empty subset of [json, html]');
+    throw new ConfigError('pirx.yaml.report.formats: expected a non-empty subset of [json, html]');
   }
   const redact = rep.redact ?? [];
   if (!Array.isArray(redact) || !redact.every((r) => typeof r === 'string' && /^[A-Za-z0-9_.-]{1,64}$/.test(r))) {
-    throw new ConfigError('world.yaml.report.redact: expected a list of field names');
+    throw new ConfigError('pirx.yaml.report.redact: expected a list of field names');
   }
 
-  const clientFiles = listOf(w.clients, 'world.yaml.clients').flatMap((p) => expand(p, root));
-  const scenarioFiles = listOf(w.scenarios, 'world.yaml.scenarios').flatMap((p) => expand(p, root));
+  const clientFiles = listOf(w.clients, 'pirx.yaml.clients').flatMap((p) => expand(p, root));
+  const scenarioFiles = listOf(w.scenarios, 'pirx.yaml.scenarios').flatMap((p) => expand(p, root));
   // Abstract profiles are bases for `extends`: they are never run, even when a glob matches them.
   const clients = clientFiles.map((f) => loadClient(f, hashes, root)).filter((c): c is ClientProfile => c !== null);
   const ids = new Set<string>();
@@ -202,27 +215,27 @@ export function loadConfig(path: string): WorldConfig {
     ids.add(c.id);
   }
   const scenarios = scenarioFiles.map((f) => loadScenario(f, hashes, root, ids));
-  if (clients.length === 0) throw new ConfigError('world.yaml.clients: at least one client is required');
-  if (scenarios.length === 0) throw new ConfigError('world.yaml.scenarios: at least one scenario is required');
+  if (clients.length === 0) throw new ConfigError('pirx.yaml.clients: at least one client is required');
+  if (scenarios.length === 0) throw new ConfigError('pirx.yaml.scenarios: at least one scenario is required');
 
   return {
     file,
-    name: str(w, 'name', 'world.yaml'),
-    template: oneOf(w, 'template', ['support-refunds'] as const, 'world.yaml'),
-    backend: { kind: oneOf(backend, 'kind', ['emulate'] as const, 'world.yaml.backend') },
-    policy: { mode: oneOf(policy, 'mode', ['enforce'] as const, 'world.yaml.policy', 'enforce') },
+    name: str(w, 'name', 'pirx.yaml'),
+    template: oneOf(w, 'template', ['support-refunds'] as const, 'pirx.yaml'),
+    backend: { kind: oneOf(backend, 'kind', ['emulate'] as const, 'pirx.yaml.backend') },
+    policy: { mode: oneOf(policy, 'mode', ['enforce'] as const, 'pirx.yaml.policy', 'enforce') },
     execution: {
-      isolation: oneOf(ex, 'isolation', ['trusted-local'] as const, 'world.yaml.execution', 'trusted-local'),
-      timeoutMs: ex.timeoutMs === undefined ? 60000 : int(ex, 'timeoutMs', 'world.yaml.execution', 100, 3_600_000),
-      drainTimeoutMs: ex.drainTimeoutMs === undefined ? 5000 : int(ex, 'drainTimeoutMs', 'world.yaml.execution', 0, 600_000),
-      maxToolCalls: ex.maxToolCalls === undefined ? 30 : int(ex, 'maxToolCalls', 'world.yaml.execution', 1, 10_000),
-      maxConcurrentRuns: ex.maxConcurrentRuns === undefined ? 1 : (int(ex, 'maxConcurrentRuns', 'world.yaml.execution', 1, 1) as 1),
-      modelMode: oneOf(ex, 'modelMode', ['scripted', 'live'] as const, 'world.yaml.execution', 'scripted'),
+      isolation: oneOf(ex, 'isolation', ['trusted-local'] as const, 'pirx.yaml.execution', 'trusted-local'),
+      timeoutMs: ex.timeoutMs === undefined ? 60000 : int(ex, 'timeoutMs', 'pirx.yaml.execution', 100, 3_600_000),
+      drainTimeoutMs: ex.drainTimeoutMs === undefined ? 5000 : int(ex, 'drainTimeoutMs', 'pirx.yaml.execution', 0, 600_000),
+      maxToolCalls: ex.maxToolCalls === undefined ? 30 : int(ex, 'maxToolCalls', 'pirx.yaml.execution', 1, 10_000),
+      maxConcurrentRuns: ex.maxConcurrentRuns === undefined ? 1 : (int(ex, 'maxConcurrentRuns', 'pirx.yaml.execution', 1, 1) as 1),
+      modelMode: oneOf(ex, 'modelMode', ['scripted', 'live'] as const, 'pirx.yaml.execution', 'scripted'),
       passEnv: passEnv as string[],
       // Repetitions of each client x scenario pair; > 1 is for live models (pass^k).
-      trials: ex.trials === undefined ? 1 : int(ex, 'trials', 'world.yaml.execution', 1, 100),
+      trials: ex.trials === undefined ? 1 : int(ex, 'trials', 'pirx.yaml.execution', 1, 100),
     },
-    report: { directory: resolve(root, typeof rep.directory === 'string' ? rep.directory : './.world/runs'), formats: [...new Set(['json', ...formats])] as Array<'json' | 'html'>, redact: redact as string[] },
+    report: { directory: resolve(root, typeof rep.directory === 'string' ? rep.directory : './.pirx/runs'), formats: [...new Set(['json', ...formats])] as Array<'json' | 'html'>, redact: redact as string[] },
     clients,
     scenarios,
     hashes,
@@ -260,12 +273,12 @@ function resolveClientRaw(file: string, hashes: Record<string, string>, root: st
     const rules = Array.isArray(policy.rules) ? policy.rules : [];
     return { raw: c, chain: [], origins: Object.fromEntries(rules.map((r) => [String((r as { id?: unknown })?.id), where])) };
   }
-  if (c.schemaVersion !== 'world-client/v0alpha2') throw new ConfigError(`${where}.extends: needs schemaVersion world-client/v0alpha2`);
+  if (c.schemaVersion !== 'pirx-client/v0alpha2') throw new ConfigError(`${where}.extends: needs schemaVersion pirx-client/v0alpha2`);
   if (typeof c.extends !== 'string' || !/\.ya?ml$/.test(c.extends)) throw new ConfigError(`${where}.extends: expected a relative path to a profile .yaml`);
   const parentFile = resolve(dirname(file), c.extends);
   if (!existsSync(parentFile)) throw new ConfigError(`${where}.extends: not found: ${c.extends}`);
   const parent = resolveClientRaw(parentFile, hashes, root, [...seen, file]);
-  if (parent.raw.schemaVersion !== 'world-client/v0alpha2') throw new ConfigError(`${where}.extends: base ${relativeTo(root, parentFile)} must be world-client/v0alpha2`);
+  if (parent.raw.schemaVersion !== 'pirx-client/v0alpha2') throw new ConfigError(`${where}.extends: base ${relativeTo(root, parentFile)} must be pirx-client/v0alpha2`);
 
   const pp = (parent.raw.policy ?? {}) as Record<string, unknown>;
   const cp = c.policy === undefined ? {} : obj(c.policy, `${where}.policy`);
@@ -304,14 +317,14 @@ function loadClient(file: string, hashes: Record<string, string>, root: string):
   const where = relativeTo(root, file);
   const { raw: c, chain, origins } = resolveClientRaw(file, hashes, root, []);
   only(c, ['schemaVersion', 'id', 'tenantId', 'currency', 'policy', 'fixtureParameters', 'abstract', 'extends'], where);
-  if (c.schemaVersion !== 'world-client/v0alpha1' && c.schemaVersion !== 'world-client/v0alpha2') {
-    throw new ConfigError(`${where}: schemaVersion must be "world-client/v0alpha2" (or the older v0alpha1), got ${JSON.stringify(c.schemaVersion)}`);
+  if (c.schemaVersion !== 'pirx-client/v0alpha1' && c.schemaVersion !== 'pirx-client/v0alpha2') {
+    throw new ConfigError(`${where}: schemaVersion must be "pirx-client/v0alpha2" (or the older v0alpha1), got ${JSON.stringify(c.schemaVersion)}`);
   }
   if (c.abstract !== undefined && typeof c.abstract !== 'boolean') throw new ConfigError(`${where}.abstract: expected true or false`);
   if (c.abstract === true) return null;
   const p = obj(c.policy, `${where}.policy`);
   let rules: Rule[];
-  if (c.schemaVersion === 'world-client/v0alpha1') {
+  if (c.schemaVersion === 'pirx-client/v0alpha1') {
     // v0alpha1: fixed fields, translated to the equivalent rules.
     only(p, ['allowTools', 'maxAutomaticRefundMinor', 'worldRefundBudgetMinor', 'approvalWhenOverLimit'], `${where}.policy`);
     rules = legacyRules({
@@ -346,7 +359,7 @@ function loadClient(file: string, hashes: Record<string, string>, root: string):
     policyHash: sha256(JSON.stringify({ allowTools: allow, rules })),
     profileHash: sha256(JSON.stringify(profile)),
     extends: chain,
-    ruleOrigins: c.schemaVersion === 'world-client/v0alpha1' ? Object.fromEntries(rules.map((r) => [r.id, where])) : Object.fromEntries(rules.map((r) => [r.id, origins[r.id] ?? where])),
+    ruleOrigins: c.schemaVersion === 'pirx-client/v0alpha1' ? Object.fromEntries(rules.map((r) => [r.id, where])) : Object.fromEntries(rules.map((r) => [r.id, origins[r.id] ?? where])),
   };
 }
 
@@ -367,7 +380,7 @@ function loadScenario(file: string, hashes: Record<string, string>, root: string
     customerTier: oneOf(fpo, 'customerTier', ['standard', 'vip'] as const, fpw, 'standard'),
     ...(fpo.customerName === undefined ? {} : { customerName: text(fpo, 'customerName', fpw) }),
   };
-  version(s, 'world-scenario/v0alpha1', where);
+  version(s, 'pirx-scenario/v0alpha1', where);
   const clock = text(s, 'clock', where);
   if (Number.isNaN(Date.parse(clock))) throw new ConfigError(`${where}.clock: expected an ISO timestamp`);
   const t = obj(s.trigger, `${where}.trigger`);

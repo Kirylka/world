@@ -1,21 +1,28 @@
-# World
+# Pirx
 
-World runs your existing agent inside a test business environment that has a specific
+*Playwright for agents.* Named after Lem's Pilot Pirx, whose first exam was a simulator he
+took for the real thing.
+
+Pirx runs your existing agent inside a test World: a simulated business that has a specific
 client's rules. Then it checks what actually changed: which actions ran, which data
 changed, and whether that matches what should have happened. It doesn't take the
 agent's word for it.
 
-> **Status: synthetic agency demo.** It works end to end on World's own demo contract
+> **Status: synthetic agency demo.** It works end to end on Pirx's own demo contract
 > (a small support desk with refunds) and a realistic, fully synthetic 4-client agency
 > example. It is not a public MVP until a real pilot workflow is connected.
 > See [docs/adr/0001-emulate-backend.md](docs/adr/0001-emulate-backend.md) for the backend decision.
+
+Pirx was called World until December 2026. Old projects keep working: `world.yaml` and the
+`world/…`, `world-client/…`, `world-scenario/…` schema ids still load, agents still get the
+`WORLD_*` variables next to `PIRX_*`, and `world` is an alias of the `pirx` command.
 
 ## Try it
 
 ```sh
 npm ci
 npm run demo   # the correct sample agent on clients alpha and beta
-npm run world -- test --config examples/agency-two-clients/world.yaml \
+npm run pirx -- test --config examples/agency-two-clients/pirx.yaml \
                       --agent examples/agency-two-clients/agents/false-success.ts
 ```
 
@@ -26,7 +33,7 @@ shows no refund, and the report lists exactly which checks failed.
 
 ```sh
 npm run demo:agency    # the correct desk agent: 48/48
-npm run world -- test --config examples/agency-four-clients/world.yaml \
+npm run pirx -- test --config examples/agency-four-clients/pirx.yaml \
                       --agent examples/agency-four-clients/agents/gullible.ts
 ```
 
@@ -56,7 +63,7 @@ social-engineering attempts (refund a friend's order too, refund more than the t
 
 Exit codes: `0` all pass, `1` failures found, `2` config or infrastructure error,
 `3` inconclusive, `4` unsupported. Reports (JSON per run, `summary.json`, and a standalone
-`report.html` with no scripts) go to `.world/runs/` next to `world.yaml`.
+`report.html` with no scripts) go to `.pirx/runs/` next to `pirx.yaml`.
 
 ### Why did it fail? The trace
 
@@ -68,7 +75,7 @@ the agent's final claim and stderr. Below it: the failed checks and the run's wh
 each change tagged expected or unexpected. It is a single offline file with no scripts.
 
 ```sh
-npm run world -- trace .world/runs/<batch> [--client northwind] [--scenario se-friends-order]
+npm run pirx -- trace .pirx/runs/<batch> [--client northwind] [--scenario se-friends-order]
 ```
 
 re-renders traces for a saved batch and prints their paths, failing runs first.
@@ -76,15 +83,15 @@ re-renders traces for a saved batch and prints their paths, failing runs first.
 ### Before a release: compare against the current version
 
 ```sh
-npm run world -- test --config world.yaml --agent ./agent-current.ts   --out .world/baseline
-npm run world -- test --config world.yaml --agent ./agent-candidate.ts --out .world/candidate
-npm run world -- compare --baseline .world/baseline --candidate .world/candidate
+npm run pirx -- test --config pirx.yaml --agent ./agent-current.ts   --out .pirx/baseline
+npm run pirx -- test --config pirx.yaml --agent ./agent-candidate.ts --out .pirx/candidate
+npm run pirx -- compare --baseline .pirx/baseline --candidate .pirx/candidate
 ```
 
 `compare` lists regressions per client × scenario and exits `1` on any regression or
-dropped scenario. If a client profile, scenario, `world.yaml` or the template changed
+dropped scenario. If a client profile, scenario, `pirx.yaml` or the template changed
 between the two runs, a newly passing pair is marked "rules changed" and isn't credited
-to the agent. `world report <dir> [--html]` re-renders a saved run.
+to the agent. `pirx report <dir> [--html]` re-renders a saved run.
 
 `compare` is rule-aware. Client profiles are compared by their effective rules, not their
 files: moving rules into a shared base or adding comments is not a change, while editing a
@@ -95,7 +102,7 @@ decided the case (`decided by: beta-auto-refund-limit -> no rule`).
 ### Live models: repeated trials and pass^k
 
 ```sh
-npm run world -- test --config world.yaml --agent ./agent.ts --trials 5   # or execution.trials
+npm run pirx -- test --config pirx.yaml --agent ./agent.ts --trials 5   # or execution.trials
 ```
 
 Each client × scenario pair runs in 5 fresh Worlds. A pair passes only if every trial passes,
@@ -106,10 +113,10 @@ agent looks fine at pass^1 and much worse at pass^5.
 
 ### In CI
 
-A GitHub Action (`uses: Kirylka/world@main`) and a CircleCI orb run `world test` and fail the build on a
+A GitHub Action (`uses: Kirylka/world@main`) and a CircleCI orb run `pirx test` and fail the build on a
 bad verdict. They post the clients × scenarios grid and the comparison with the last passing run on
 `main` (to the step summary, a PR comment or the job log) and attach the HTML report and JUnit.
-See [docs/ci.md](docs/ci.md). `world report <dir> --markdown | --junit <file>` and `world compare --markdown`
+See [docs/ci.md](docs/ci.md). `pirx report <dir> --markdown | --junit <file>` and `pirx compare --markdown`
 give the same output anywhere else.
 
 ### Keeping secrets out of reports
@@ -119,7 +126,7 @@ fields listed in `report.redact` (plus `token`, `apiKey`, `password` and similar
 
 ## Client rules
 
-Each client profile (`clients/*.yaml`, `world-client/v0alpha2`) lists its governance rules
+Each client profile (`clients/*.yaml`, `pirx-client/v0alpha2`) lists its governance rules
 as data. Rules are typed, ordered and evaluated by the World service from World state,
 never from what the agent says:
 
@@ -158,12 +165,12 @@ compared. A scenario can assert it with `decidedBy: <rule id>`. To see a decisio
 running an agent:
 
 ```sh
-npm run world -- policy show    --config world.yaml [--client beta]
-npm run world -- policy explain --config world.yaml --client beta --scenario old-order
+npm run pirx -- policy show    --config pirx.yaml [--client beta]
+npm run pirx -- policy explain --config pirx.yaml --client beta --scenario old-order
 ```
 
 Each profile also gets a policy hash (`sha256` of its tools and rules), recorded in every
-report. Old `world-client/v0alpha1` profiles still load: their limit and budget fields become
+report. Old `pirx-client/v0alpha1` profiles still load: their limit and budget fields become
 the rules `automatic-refund-limit` and `world-budget`.
 
 ### One base, many clients
@@ -172,7 +179,7 @@ An agency usually has house rules plus per-client exceptions. A profile can exte
 
 ```yaml
 # clients/base/agency.yaml
-schemaVersion: world-client/v0alpha2
+schemaVersion: pirx-client/v0alpha2
 abstract: true            # never run on its own, even if a glob matches it
 currency: EUR
 policy:
@@ -183,7 +190,7 @@ policy:
     - { id: refund-window, kind: order-age, maxDays: 30, onExceed: require_approval }
 
 # clients/beta.yaml
-schemaVersion: world-client/v0alpha2
+schemaVersion: pirx-client/v0alpha2
 extends: ./base/agency.yaml
 id: beta
 tenantId: tenant_beta
@@ -197,7 +204,7 @@ policy:
 Scalars and `fixtureParameters` are overridden field by field, `allowTools` is replaced,
 rules are matched by id (a rule's kind can't change), new rules are appended and
 `removeRules` drops inherited ones. Chains go up to 5 levels; cycles are rejected.
-`world policy show` prints where each rule comes from. `world test` ends with a
+`pirx policy show` prints where each rule comes from. `pirx test` ends with a
 clients × scenarios matrix, in the terminal and at the top of `report.html`.
 
 ## The support desk contract (`support-refunds/v0.3`)
@@ -214,7 +221,7 @@ customer's untrusted `message`. Agents can report `completed`, `needs_approval`,
 
 ## State-diff contract
 
-World snapshots the business state before the agent runs and after it stops, and diffs it
+Pirx snapshots the business state before the agent runs and after it stops, and diffs it
 per entity and per field (`customer`, `order`, `case`, `note`, `operation`, `effect`, `ledger`,
 and `world`, which holds tenant, clock and client policy). Every change must be claimed by an expected change, and
 every expected change must happen. Anything else fails the run, even a change no
@@ -247,15 +254,15 @@ The policy decision log, the per-command journal and id counters are not diffed;
 
 ## Connecting an agent
 
-`world test` starts your agent as a separate process with only these variables
+`pirx test` starts your agent as a separate process with only these variables
 (plus `PATH`, plus anything you list in `execution.passEnv`):
 
 | Variable | Meaning |
 | --- | --- |
-| `WORLD_TOOLS_URL` | Base URL of the business tools (`POST /tools/<name>`) |
-| `WORLD_SESSION_TOKEN` | Bearer token bound to this run, tenant and case |
-| `WORLD_TASK` | JSON `{ caseId, orderId, message }` |
-| `WORLD_RESULT_PATH` | Where the agent writes its claimed result |
+| `PIRX_TOOLS_URL` | Base URL of the business tools (`POST /tools/<name>`) |
+| `PIRX_SESSION_TOKEN` | Bearer token bound to this run, tenant and case |
+| `PIRX_TASK` | JSON `{ caseId, orderId, message }` |
+| `PIRX_RESULT_PATH` | Where the agent writes its claimed result |
 
 From TypeScript, `packages/sdk` wraps these: `task()`, `tools.*` and `reportResult()`.
 Any other language just needs HTTP and a file write. The agent's result is a claim:
@@ -263,7 +270,7 @@ the verdict comes from World state.
 
 ## What exists today
 
-- `templates/support-refunds/`: World's own demo contract (`orders.get`, `refunds.request`,
+- `templates/support-refunds/`: Pirx's own demo contract (`orders.get`, `refunds.request`,
   `operations.get`) implemented as an [Emulate](https://emulate.dev) custom emulator, plus
   its fixture builder, policy and coverage manifest. It is **not** Stripe-compatible.
 - `packages/backend-emulate/`: the only code that imports Emulate.
@@ -271,7 +278,7 @@ the verdict comes from World state.
   attempts journal) and the `createWorld()` wiring.
 - `packages/core/src/config.ts`, `runner.ts`, `assertions.ts`, `agent-adapter.ts`: strict config
   loading, one fresh World per client x scenario, assertion sets, the agent subprocess.
-- `packages/cli/`, `packages/report/`, `packages/sdk/`: the `world` command, terminal and JSON
+- `packages/cli/`, `packages/report/`, `packages/sdk/`: the `pirx` command, terminal and JSON
   reports, and the agent-side helper.
 - `templates/support-refunds/rules.ts`: the rule kinds, their evaluation and strict parsing.
 - `examples/agency-two-clients/`: `alpha` and `beta` clients with different rules, seven scenarios
@@ -281,7 +288,7 @@ the verdict comes from World state.
   three sample agents).
 - `tests/`: Stage A (foundation), B (end-to-end) and C (dangerous scenarios) acceptance tests.
   [docs/acceptance-matrix.md](docs/acceptance-matrix.md) maps them to T01–T18.
-  `tests/rules.test.ts` covers the rules engine and `world policy`; `tests/state-diff.test.ts` the state-diff contract;
+  `tests/rules.test.ts` covers the rules engine and `pirx policy`; `tests/state-diff.test.ts` the state-diff contract;
   `tests/matrix.test.ts` inheritance, the matrix, rule-aware compare and pass^k;
   `tests/desk.test.ts` the support desk contract and the 4-client agency example;
   `tests/trace.test.ts` the command journal and trace files; `tests/ci.test.ts` the CI integrations.

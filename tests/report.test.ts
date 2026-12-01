@@ -1,4 +1,4 @@
-// R09/R10: world compare (T17) and the HTML report with redaction (T18).
+// R09/R10: pirx compare (T17) and the HTML report with redaction (T18).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
@@ -14,7 +14,7 @@ const cli = (args: string[], env: Record<string, string> = {}) =>
 function workspace() {
   const dir = mkdtempSync(join(tmpdir(), 'world-rep-'));
   cpSync(EXAMPLE, join(dir, 'w'), { recursive: true, filter: (src) => !src.includes('.world') });
-  return { dir, config: join(dir, 'w', 'world.yaml') };
+  return { dir, config: join(dir, 'w', 'pirx.yaml') };
 }
 
 test('T17 compare: a bad candidate shows regressions on exactly the affected client x scenario pairs', () => {
@@ -92,7 +92,7 @@ test('T18 HTML report: agent text is inert, secrets and configured fields are re
   }
 });
 
-test('world report re-renders a saved batch', () => {
+test('pirx report re-renders a saved batch', () => {
   const { dir, config } = workspace();
   try {
     cli(['test', '--config', config, '--agent', agent('good'), '--out', join(dir, 'out')]);

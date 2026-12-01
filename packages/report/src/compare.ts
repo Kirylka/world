@@ -1,4 +1,4 @@
-// world compare: baseline vs candidate, per client x scenario (brief §17, T17).
+// pirx compare: baseline vs candidate, per client x scenario (brief §17, T17).
 // A pair is only a fair comparison if the rules it was judged by did not change.
 import { readdirSync, readFileSync, statSync, existsSync } from 'node:fs';
 import { join } from 'node:path';
@@ -45,13 +45,13 @@ export function loadBatch(dir: string): { dir: string; reports: RunReport[] } {
     const batches = readdirSync(dir)
       .filter((d) => d.startsWith('batch_') && existsSync(join(dir, d, 'summary.json')))
       .sort((a, b) => statSync(join(dir, a)).mtimeMs - statSync(join(dir, b)).mtimeMs || a.localeCompare(b));
-    if (batches.length === 0) throw new Error(`no world test results in ${dir}`);
+    if (batches.length === 0) throw new Error(`no pirx test results in ${dir}`);
     batch = join(dir, batches.at(-1)!);
   }
   const reports = readdirSync(batch)
     .filter((f) => f.endsWith('.json') && f !== 'summary.json')
     .map((f) => JSON.parse(readFileSync(join(batch, f), 'utf8')) as RunReport)
-    .filter((r) => r.schemaVersion === 'world-report/v0alpha1');
+    .filter((r) => r.schemaVersion === 'pirx-report/v0alpha1');
   return { dir: batch, reports };
 }
 
@@ -96,7 +96,7 @@ function changedInputs(a: RunReport, b: RunReport): string[] {
     if (!ha || !hb || ha !== hb) changed.push(`client profile${b.inputs?.client ? ` (${b.inputs.client})` : ''}`);
   }
   for (const [label, ka, kb] of [
-    ['world.yaml', a.inputs?.world, b.inputs?.world],
+    ['pirx.yaml', a.inputs?.world, b.inputs?.world],
     ['scenario', a.inputs?.scenario, b.inputs?.scenario],
   ] as const) {
     const ha = ka ? a.hashes.config[ka] : undefined;

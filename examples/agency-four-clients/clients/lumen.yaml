@@ -1,6 +1,6 @@
 # Lumen Cloud (SaaS, Berlin). No refund window, but automatic refunds only in office hours,
 # and VIP accounts always go to their account manager.
-schemaVersion: world-client/v0alpha2
+schemaVersion: pirx-client/v0alpha2
 extends: ./base/agency-house.yaml
 id: lumen
 tenantId: tenant_lumen
