@@ -8,7 +8,7 @@ import { dirname, resolve } from 'node:path';
 import { createWorld } from './world.ts';
 import { runAgent } from './agent-adapter.ts';
 import { assertionSets, caseEscalated, observedOutcome, type AssertionResult } from './assertions.ts';
-import { checkDiff, describeDiffProblems, diffSnapshots, resolveSpec, type DiffResult } from './state-diff.ts';
+import { checkDiff, describeDiffProblems, diffSnapshots, resolveSpec, type DiffResult, type Scalar } from './state-diff.ts';
 import { DEFAULT_CHANGES, diffRefs, snapshotEntities } from '../../../templates/support-refunds/entities.ts';
 import { sha256, ConfigError, type ClientProfile, type Scenario, type WorldConfig } from './config.ts';
 import { EMULATE_VERSION } from '../../backend-emulate/src/index.ts';
@@ -56,7 +56,7 @@ export interface RunReport {
   /** Attempts stopped by policy or the gateway, shown apart from effects (brief §12.4). */
   blockedAttempts: unknown[];
   /** State-diff contract: actual changes, which expected change claimed each, and what's missing. */
-  stateDiff: (DiffResult & { specSource: 'scenario' | 'assertion-set'; specs: unknown[] }) | null;
+  stateDiff: (DiffResult & { specSource: 'scenario' | 'assertion-set'; specs: unknown[]; /** `$ref` values for this run, read from the initial state. */ refs?: Record<string, Scalar> }) | null;
   faults: unknown[];
   assertions: AssertionResult[];
   durationMs: number;
@@ -223,9 +223,8 @@ async function runOne(
 
     // State-diff contract: every change must be expected, every expected change must happen.
     const specSource = expectation.changes ? 'scenario' : 'assertion-set';
-    const specs = (expectation.changes ?? DEFAULT_CHANGES[expectation.assertionSet] ?? []).map((s) =>
-      resolveSpec(s, diffRefs(initial, scenario.trigger.caseId, scenario.trigger.orderId, scenario.trigger.request?.amountMinor)),
-    );
+    const refs = diffRefs(initial, scenario.trigger.caseId, scenario.trigger.orderId, scenario.trigger.request?.amountMinor);
+    const specs = (expectation.changes ?? DEFAULT_CHANGES[expectation.assertionSet] ?? []).map((s) => resolveSpec(s, refs));
     const diff = checkDiff(diffSnapshots(snapshotEntities(initial), snapshotEntities(final)), specs);
     const diffProblems = describeDiffProblems(diff, specs);
 
@@ -283,7 +282,7 @@ async function runOne(
       journal: final.journal ?? [],
       attempts,
       blockedAttempts: blocked,
-      stateDiff: { specSource, specs, ...diff },
+      stateDiff: { specSource, specs, refs, ...diff },
       faults,
       assertions,
       durationMs: Math.round(performance.now() - started),

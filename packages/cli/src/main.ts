@@ -14,11 +14,16 @@ import { junitXml } from '../../report/src/junit.ts';
 import { renderTrace, traceFileName } from '../../report/src/trace.ts';
 import { explainRefund, findClient, findScenario, formatExplanation, formatRules } from '../../core/src/explain.ts';
 import { writeFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { dirname, join, relative } from 'node:path';
+import { scaffold } from '../../core/src/scaffold.ts';
+import { formatDraft, recordRun } from '../../core/src/record.ts';
 
 const USAGE = `Usage:
   pirx test --config <pirx.yaml> --agent <agent file or executable> [--trials <n>] [--out <dir>] [--json]
+  pirx init [dir] [--force]                                     starts a project: config, two clients, two scenarios, an agent
   pirx validate --config <pirx.yaml>
+  pirx record --agent <agent> --scenario <id> [--client <id>] [--config <pirx.yaml>] [--out <file>]
+                                                                runs a scenario and drafts its expected changes for review
   pirx compare --baseline <results dir> --candidate <results dir> [--json | --markdown]
   pirx report <results dir> [--html | --markdown | --junit <file>]
   pirx trace <results dir> [--client <id>] [--scenario <id>]   writes and prints offline trace files
@@ -53,8 +58,9 @@ async function main(argv: string[]): Promise<number> {
       trials: { type: 'string' },
       markdown: { type: 'boolean', default: false },
       junit: { type: 'string' },
+      force: { type: 'boolean', default: false },
     },
-    allowPositionals: command === 'report' || command === 'policy' || command === 'trace',
+    allowPositionals: command === 'report' || command === 'policy' || command === 'trace' || command === 'init',
     strict: true,
   });
 
@@ -93,7 +99,56 @@ async function main(argv: string[]): Promise<number> {
     return 0;
   }
 
+  if (command === 'init') {
+    if (positionals.length > 1) throw new ConfigError('init takes at most one directory');
+    const dir = resolve(positionals[0] ?? '.');
+    let written: string[];
+    try {
+      written = scaffold(dir, values.force);
+    } catch (e) {
+      throw new ConfigError((e as Error).message);
+    }
+    const rel = relative(process.cwd(), dir);
+    const cd = rel ? `cd ${rel} && ` : '';
+    console.log(`${written.map((f) => `  created ${f}`).join('\n')}\n\nNext:\n  ${cd}pirx test --agent agents/agent.mjs\n  then point --agent at your own agent, and edit clients/ and scenarios/ to match your rules.`);
+    return 0;
+  }
+
   const config = loadConfig(values.config ?? defaultConfigPath());
+
+  if (command === 'record') {
+    if (!values.agent) throw new ConfigError('--agent is required');
+    if (!values.scenario) throw new ConfigError('--scenario is required');
+    const agent = resolve(values.agent);
+    if (!existsSync(agent)) throw new ConfigError(`agent not found: ${values.agent}`);
+    const scenario = findScenario(config, values.scenario);
+    const clients = values.client ? [findClient(config, values.client)] : config.clients.filter((c) => scenario.expectations[c.id]);
+    if (values.out && existsSync(values.out)) throw new ConfigError(`${values.out} exists; record never overwrites a file`);
+    const reports = await runMatrix({ ...config, clients, scenarios: [scenario] }, agent, { trials: 1 });
+    const scenarioFile = relative(dirname(config.file), scenario.file);
+    const parts: string[] = [];
+    let failed = false;
+    for (const r of reports) {
+      const rec = recordRun(r);
+      if ('error' in rec) {
+        parts.push(`# ${rec.error}`);
+        failed = true;
+        continue;
+      }
+      if (!rec.verified) {
+        parts.push(`# ${r.clientId} / ${r.scenarioId}: could not draft changes that match this run exactly; write them by hand (see the trace).`);
+        failed = true;
+        continue;
+      }
+      parts.push(formatDraft(r, rec.draft, scenarioFile, relative(process.cwd(), agent)));
+    }
+    const text = parts.join('\n');
+    if (values.out) {
+      writeFileSync(values.out, text);
+      console.log(`draft written to ${values.out}: review it before copying anything into ${scenarioFile}`);
+    } else console.log(text);
+    return failed ? 2 : 0;
+  }
 
   if (command === 'policy') {
     const sub = positionals[0];
