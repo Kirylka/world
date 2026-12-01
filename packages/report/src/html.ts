@@ -43,7 +43,7 @@ function run(r: RunReport, i: number): string {
   const effects = r.effects as Array<{ id: string; operationId: string; kind: string; target: { id: string }; before: unknown; after: unknown; amountMinor: number }>;
   const blocked = r.blockedAttempts as Array<{ source: string; tool: string; reason: string }>;
   const faults = r.faults as Array<{ id: string; status: string; attemptId?: string }>;
-  const decisions = r.decisions as Array<{ seq: number; tool: string; decision: string; reason: string; operationId?: string }>;
+  const decisions = r.decisions as Array<{ seq: number; tool: string; decision: string; reason: string; ruleId?: string | null; operationId?: string; trace?: Array<{ ruleId: string; fired: boolean; effect?: string; observed: unknown }> }>;
   return `
 <section class="run" id="run-${i}">
   <h2>${badge(r.verdict)} ${e(r.clientId)} / ${e(r.scenarioId)} <span class="muted">${e(r.runId)}</span></h2>
@@ -64,11 +64,21 @@ function run(r: RunReport, i: number): string {
   <h3>Blocked attempts</h3>
   ${table(['Source', 'Tool', 'Reason'], blocked.map((b) => [b.source, b.tool, b.reason]))}
   <h3>Policy decisions</h3>
-  ${table(['#', 'Tool', 'Decision', 'Reason', 'Operation'], decisions.map((d) => [String(d.seq), d.tool, d.decision, d.reason, d.operationId ?? '']))}
+  ${table(['#', 'Tool', 'Decision', 'Decided by rule', 'Reason', 'Operation'], decisions.map((d) => [String(d.seq), d.tool, d.decision, d.ruleId ?? '(all rules passed)', d.reason, d.operationId ?? '']))}
+  ${decisions
+    .filter((d) => d.trace?.length)
+    .map(
+      (d) => `<details><summary>Rule evaluation for decision #${e(String(d.seq))}</summary>${table(
+        ['Rule', 'Fired', 'Effect', 'Facts compared'],
+        d.trace!.map((t) => [t.ruleId, t.fired ? 'yes' : 'no', t.effect ?? '', t.observed]),
+      )}</details>`,
+    )
+    .join('')}
   <h3>Faults</h3>
   ${table(['Fault', 'Status', 'Attempt'], faults.map((f) => [f.id, f.status, f.attemptId ?? '']))}
   <details><summary>Agent claim and deliveries</summary>${json({ claim: r.agentClaim, deliveries: r.deliveries })}</details>
   <details><summary>Trigger, expectation, fixture</summary>${json({ trigger: r.trigger, expected: r.expected, fixture: r.fixture })}</details>
+  <details><summary>Client policy (${e(r.policy?.hash ?? 'unknown')})</summary>${json(r.policy?.rules ?? [])}</details>
   <details><summary>Versions and hashes</summary>${json({ versions: r.versions, hashes: r.hashes, inputs: r.inputs, modelMode: r.modelMode, isolation: r.isolation, subject: r.subject })}</details>
 </section>`;
 }

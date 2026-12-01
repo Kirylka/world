@@ -1,5 +1,5 @@
 # Coverage manifest: describes implemented behaviour, not wishes (brief §19).
-contract: support-refunds/v0.1
+contract: support-refunds/v0.2
 kind: custom-business-api
 backend: emulate@0.15.0
 operations:
@@ -12,6 +12,20 @@ semantics:
   trustedCaseIdempotency: true   # operation key = tenant + case + type, derived by the service
   amountFromOrderState: true     # the agent cannot supply an amount
   currencies: [EUR]
+  explainableDecisions: true     # every decision records ruleId and the per-rule trace
+rules:                           # client-configurable rule kinds (rules.ts)
+  - amount-limit
+  - budget-cap
+  - max-refunds-per-customer
+  - order-age
+  - business-hours
+systemRules:                     # built in, evaluated first, not configurable
+  - system/tool-allowlist
+  - system/case-binding
+  - system/one-refund-per-order
+  - system/operation-identity
+  - system/world-budget
+  - system/policy-error
 faults:
   - before_effect
   - after_effect_before_response   # real TCP reset from the gateway

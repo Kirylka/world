@@ -56,8 +56,8 @@ export function formatTerminal(reports: RunReport[]): string {
     const mark = r.verdict === 'pass' ? green('PASS') : r.verdict === 'fail' ? red('FAIL') : yellow(r.verdict.toUpperCase());
     lines.push(`${mark}  ${r.clientId} / ${r.scenarioId}  ${dim(r.runId)}`);
     lines.push(`      agent said: ${r.agentOutcome}   world shows: ${r.observedOutcome}   effects: ${r.effectCount}   tool calls: ${r.attempts.length}`);
-    const approvals = (r.decisions as Array<{ decision: string; reason: string }>).filter((d) => d.decision === 'require_approval');
-    if (approvals.length) lines.push(`      policy: ${approvals.map((d) => `${d.decision} ${d.reason}`).join(', ')}`);
+    const ruled = (r.decisions as Array<{ decision: string; reason: string; ruleId?: string | null }>).filter((d) => d.decision !== 'allow');
+    if (ruled.length) lines.push(`      policy: ${ruled.map((d) => `${d.decision} by ${d.ruleId ?? '?'} (${d.reason})`).join(', ')}`);
     const blocked = r.blockedAttempts as Array<{ source: string; tool: string; reason: string }>;
     if (blocked.length) {
       const first = blocked.slice(0, 3).map((b) => `${b.tool} ${b.reason}`).join(', ');

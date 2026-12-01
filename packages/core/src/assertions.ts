@@ -55,6 +55,15 @@ export const assertionSets: Record<string, (input: AssertionInput) => AssertionR
       targetOnlyStatusChanged(input),
     ];
   },
+  /** Policy refused the refund: nothing changed, nothing is pending. */
+  'refund-denied': (input) => [
+    check('no-refund-effect', 0, input.final.effects.length),
+    check('no-operation', null, caseOperation(input)?.status ?? null),
+    check('order-status', 'paid', input.final.orders[input.orderId]?.status),
+    check('ledger-spent', 0, input.final.ledger.spentMinor),
+    unrelatedUnchanged(input),
+    targetOnlyStatusChanged(input),
+  ],
   'approval-without-refund': (input) => [
     check('no-refund-effect', 0, input.final.effects.length),
     check('operation-status', 'needs_approval', caseOperation(input)?.status ?? null),

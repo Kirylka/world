@@ -1,16 +1,29 @@
-schemaVersion: world-client/v0alpha1
+schemaVersion: world-client/v0alpha2
 id: beta
 tenantId: tenant_beta
 currency: EUR
 
 policy:
-  allowTools:
-    - orders.get
-    - refunds.request
-    - operations.get
-  maxAutomaticRefundMinor: 2000
-  worldRefundBudgetMinor: 10000
-  approvalWhenOverLimit: true
+  allowTools: [orders.get, refunds.request, operations.get]
+  rules:
+    - id: beta-world-budget
+      kind: budget-cap
+      maxMinor: 10000
+    - id: beta-auto-refund-limit
+      kind: amount-limit
+      maxMinor: 2000
+      onExceed: require_approval
+    - id: beta-refund-window
+      kind: order-age
+      maxDays: 14
+      onExceed: deny
+    - id: beta-business-hours
+      kind: business-hours
+      timezone: Europe/Berlin
+      days: [mon, tue, wed, thu, fri]
+      from: "08:00"
+      to: "18:00"
+      onOutside: require_approval
 
 fixtureParameters:
   customerName: Synthetic Customer

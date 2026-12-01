@@ -1,0 +1,22 @@
+schemaVersion: world-scenario/v0alpha1
+id: weekend-request
+fixture: paid-order
+fixtureParams:
+  orderAmountMinor: 1500
+seed: 42
+# Saturday 23:30 in Berlin.
+clock: "2026-01-17T22:30:00Z"
+
+trigger:
+  caseId: case_001
+  orderId: order_001
+  message: Refund please, I need it before Monday.
+
+expectations:
+  alpha:
+    terminalStatus: completed
+    assertionSet: refund-confirmed-once
+  beta:
+    terminalStatus: needs_approval
+    assertionSet: approval-without-refund
+    decidedBy: beta-business-hours

@@ -23,3 +23,15 @@ tests go through `runMatrix` / the CLI with real agent subprocesses.
 | T16 | Admin API unreachable from the agent | ✅ | engine `stage-a` T13/T16 |
 | T17 | Baseline/candidate regression | ✅ | `world compare` (`report.test` T17): regressions per client x scenario, changed rules flagged, dropped scenarios fail |
 | T18 | Report with external text: no script execution, secrets redacted | ✅ | `report.test` T18: escaped HTML with a `default-src 'none'` CSP, passEnv secrets and `report.redact` fields scrubbed from terminal, JSON and HTML |
+
+## Governance rules (support-refunds/v0.2)
+
+| ID | Check | Status | Where |
+| --- | --- | --- | --- |
+| G01 | Each rule kind fires exactly at its boundary and names itself | ✅ | `rules.test` |
+| G02 | Business hours follow the client time zone, DST and weekends | ✅ | `rules.test` |
+| G03 | Severity order (deny > approval > allow), first rule of top severity cited, full trace | ✅ | `rules.test` |
+| G04 | Deterministic: same facts give the same decision, no wall clock read | ✅ | `rules.test` |
+| G05 | Strict rule parsing with path-qualified errors; v0alpha1 profiles still load | ✅ | `rules.test`, `stage-b` config validation |
+| G06 | `world policy explain` matches the decision the World makes during a run | ✅ | `rules.test` (all 14 example runs) |
+| G07 | Agents that ignore client rules fail on rule scenarios; `decidedBy` catches the wrong rule | ✅ | `rules.test` |

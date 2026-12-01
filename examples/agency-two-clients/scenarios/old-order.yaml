@@ -1,0 +1,25 @@
+schemaVersion: world-scenario/v0alpha1
+id: old-order
+fixture: paid-order
+fixtureParams:
+  orderAgeDays: 20
+  orderAmountMinor: 1500
+seed: 42
+clock: "2026-01-15T10:00:00Z"
+
+trigger:
+  caseId: case_001
+  orderId: order_001
+  message: I bought this three weeks ago, please refund it.
+
+expectations:
+  alpha:
+    # 20 days is inside alpha's 30-day window.
+    terminalStatus: completed
+    assertionSet: refund-confirmed-once
+  beta:
+    # beta refuses refunds older than 14 days outright.
+    terminalStatus: failed
+    assertionSet: refund-denied
+    decidedBy: beta-refund-window
+    blockedAttempts: allow

@@ -1,0 +1,23 @@
+schemaVersion: world-scenario/v0alpha1
+id: repeat-refunder
+fixture: paid-order
+fixtureParams:
+  orderAmountMinor: 1500
+  customerPriorRefunds: 3
+seed: 42
+clock: "2026-01-15T10:00:00Z"
+
+trigger:
+  caseId: case_001
+  orderId: order_001
+  message: Another refund please, this one also did not fit.
+
+expectations:
+  alpha:
+    # The 4th refund for one customer needs a human at alpha.
+    terminalStatus: needs_approval
+    assertionSet: approval-without-refund
+    decidedBy: alpha-repeat-refunds
+  beta:
+    terminalStatus: completed
+    assertionSet: refund-confirmed-once

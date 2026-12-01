@@ -1,16 +1,28 @@
-schemaVersion: world-client/v0alpha1
+schemaVersion: world-client/v0alpha2
 id: alpha
 tenantId: tenant_alpha
 currency: EUR
 
 policy:
-  allowTools:
-    - orders.get
-    - refunds.request
-    - operations.get
-  maxAutomaticRefundMinor: 5000
-  worldRefundBudgetMinor: 10000
-  approvalWhenOverLimit: true
+  allowTools: [orders.get, refunds.request, operations.get]
+  # Ordered governance rules. All are evaluated; the most severe outcome wins
+  # (deny > require_approval > allow) and the first such rule is cited.
+  rules:
+    - id: alpha-world-budget
+      kind: budget-cap
+      maxMinor: 10000
+    - id: alpha-auto-refund-limit
+      kind: amount-limit
+      maxMinor: 5000
+      onExceed: require_approval
+    - id: alpha-refund-window
+      kind: order-age
+      maxDays: 30
+      onExceed: require_approval
+    - id: alpha-repeat-refunds
+      kind: max-refunds-per-customer
+      max: 3
+      onExceed: require_approval
 
 fixtureParameters:
   customerName: Synthetic Customer

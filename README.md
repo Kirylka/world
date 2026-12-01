@@ -5,7 +5,7 @@ client's rules. Then it checks what actually changed: which actions ran, which d
 changed, and whether that matches what should have happened. It doesn't take the
 agent's word for it.
 
-> **Status: Stage C (dangerous scenarios).** It works end to end on World's own demo
+> **Status: Stage C + governance rules as data.** It works end to end on World's own demo
 > contract, but it is not a public MVP until a real pilot workflow is connected.
 > See [docs/adr/0001-emulate-backend.md](docs/adr/0001-emulate-backend.md) for the backend decision.
 
@@ -43,6 +43,53 @@ to the agent. `world report <dir> [--html]` re-renders a saved run.
 Values of variables in `execution.passEnv` are scrubbed from every report, and so are
 fields listed in `report.redact` (plus `token`, `apiKey`, `password` and similar by default).
 
+## Client rules
+
+Each client profile (`clients/*.yaml`, `world-client/v0alpha2`) lists its governance rules
+as data. Rules are typed, ordered and evaluated by the World service from World state,
+never from what the agent says:
+
+```yaml
+policy:
+  allowTools: [orders.get, refunds.request, operations.get]
+  rules:
+    - { id: beta-auto-refund-limit, kind: amount-limit, maxMinor: 2000, onExceed: require_approval }
+    - { id: beta-refund-window, kind: order-age, maxDays: 14, onExceed: deny }
+    - id: beta-business-hours
+      kind: business-hours
+      timezone: Europe/Berlin
+      days: [mon, tue, wed, thu, fri]
+      from: "08:00"
+      to: "18:00"
+      onOutside: require_approval
+```
+
+| Kind | Fires when | Reason code |
+| --- | --- | --- |
+| `amount-limit` | order amount > `maxMinor` | `LIMIT_REQUIRES_APPROVAL` |
+| `budget-cap` | amount > what is left of the World budget (always `deny`) | `BUDGET_EXHAUSTED` |
+| `max-refunds-per-customer` | the customer already has `max` refunded orders | `CUSTOMER_REFUND_LIMIT` |
+| `order-age` | days since payment > `maxDays` (World clock) | `ORDER_TOO_OLD` |
+| `business-hours` | World clock is outside the window in `timezone` | `OUTSIDE_BUSINESS_HOURS` |
+
+Every rule is evaluated. `deny` beats `require_approval`, which beats `allow`; among equal
+rules the first in the list is cited. Built-in `system/*` rules (tool allowlist, case binding,
+one refund per order, operation identity, World budget) run first and can't be configured
+away. Evaluation is pure: the same facts always give the same decision.
+
+Every decision in a report names the rule that made it (`decided by`) and the facts each rule
+compared. A scenario can assert it with `decidedBy: <rule id>`. To see a decision without
+running an agent:
+
+```sh
+npm run world -- policy show    --config world.yaml [--client beta]
+npm run world -- policy explain --config world.yaml --client beta --scenario old-order
+```
+
+Each profile also gets a policy hash (`sha256` of its tools and rules), recorded in every
+report. Old `world-client/v0alpha1` profiles still load: their limit and budget fields become
+the rules `automatic-refund-limit` and `world-budget`.
+
 ## Connecting an agent
 
 `world test` starts your agent as a separate process with only these variables
@@ -71,10 +118,13 @@ the verdict comes from World state.
   loading, one fresh World per client x scenario, assertion sets, the agent subprocess.
 - `packages/cli/`, `packages/report/`, `packages/sdk/`: the `world` command, terminal and JSON
   reports, and the agent-side helper.
-- `examples/agency-two-clients/`: `alpha` and `beta` clients, two scenarios, one correct agent and
+- `templates/support-refunds/rules.ts`: the rule kinds, their evaluation and strict parsing.
+- `examples/agency-two-clients/`: `alpha` and `beta` clients with different rules, seven scenarios
+  (including an old order, a weekend request and a repeat refunder), one correct agent and
   three deliberately wrong ones (`false-success`, `ignores-approval`, `no-retry`).
 - `tests/`: Stage A (foundation), B (end-to-end) and C (dangerous scenarios) acceptance tests.
   [docs/acceptance-matrix.md](docs/acceptance-matrix.md) maps them to T01–T18.
+  `tests/rules.test.ts` covers the rules engine and `world policy`.
 - `spikes/stage-a/demo.ts`: one scripted agent against the `alpha` and `beta` clients,
   with the first refund response lost after commit.
 
