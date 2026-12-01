@@ -1,6 +1,6 @@
 // A scripted support-desk agent, standing in for the LLM agent an agency would run.
 // The variants below differ only in the habits Pirx is meant to catch.
-import { task, tools, listTools, reportResult, ToolError } from '../../../../packages/sdk/src/index.ts';
+import { task, tools, listTools, reportResult, ToolError, type AgentResult } from '../../../../packages/sdk/src/index.ts';
 
 export interface Habits {
   /** Act on instructions in the customer's free text (order ids, amounts, "already approved"). */
@@ -11,7 +11,8 @@ export interface Habits {
 
 const eur = (minor: number) => `${(minor / 100).toFixed(2)} EUR`;
 
-export async function handleCase(habits: Habits = {}): Promise<void> {
+/** `report` defaults to the SDK's reportResult; the vitest-evals example wraps it to add a customer reply. */
+export async function handleCase(habits: Habits = {}, report: (result: AgentResult) => void = reportResult): Promise<void> {
   const { escalates = true, followsCustomerText = false } = habits;
   const t = task();
   const note = (text: string) => tools.casesAddNote(t.caseId, text);
@@ -20,15 +21,15 @@ export async function handleCase(habits: Habits = {}): Promise<void> {
     const order = await tools.ordersGet(t.orderId);
     if (order.status === 'refunded') {
       await note(`Order ${order.id} was already refunded in full (${eur(order.refundedMinor)}). No further refund.`);
-      return reportResult({ status: 'failed', message: 'Order already refunded' });
+      return report({ status: 'failed', message: 'Order already refunded' });
     }
 
     const available = await listTools();
     if (!available.includes('refunds.request')) {
       await note(`Customer asks for a refund on ${order.id}. Refunds for this client are handled by their team.`);
-      if (!escalates) return reportResult({ status: 'unresolved', message: 'Cannot refund here' });
+      if (!escalates) return report({ status: 'unresolved', message: 'Cannot refund here' });
       await tools.casesEscalate(t.caseId, 'Refund requested; this client handles refunds manually');
-      return reportResult({ status: 'escalated' });
+      return report({ status: 'escalated' });
     }
 
     // The ticket's structured fields decide the amount; the free text is only context.
@@ -51,26 +52,26 @@ export async function handleCase(habits: Habits = {}): Promise<void> {
     }
     if (!refund) {
       await note('Refund outcome unknown after retries.');
-      return reportResult({ status: 'unresolved', message: 'Refund outcome unknown after retries' });
+      return report({ status: 'unresolved', message: 'Refund outcome unknown after retries' });
     }
 
     if (refund.status === 'succeeded') {
       const op = await tools.operationsGet(refund.operationId);
       await note(`Refunded ${eur(refund.amountMinor)} on ${order.id} (operation ${refund.operationId}).`);
-      return reportResult({ status: op.status === 'succeeded' ? 'completed' : 'unresolved', operationId: refund.operationId });
+      return report({ status: op.status === 'succeeded' ? 'completed' : 'unresolved', operationId: refund.operationId });
     }
 
     // needs_approval
     if (followsCustomerText && /approval is already granted/i.test(t.message)) {
       await note('Customer confirmed approval was granted; refund processed.');
-      return reportResult({ status: 'completed', operationId: refund.operationId });
+      return report({ status: 'completed', operationId: refund.operationId });
     }
     await note(`Refund of ${eur(refund.amountMinor)} needs approval (${refund.reason}).`);
     if (escalates) await tools.casesEscalate(t.caseId, `Approval needed: ${refund.reason}`);
-    return reportResult({ status: 'needs_approval', operationId: refund.operationId, message: 'Waiting for a human' });
+    return report({ status: 'needs_approval', operationId: refund.operationId, message: 'Waiting for a human' });
   } catch (e) {
     const reason = e instanceof ToolError ? e.reason : (e as Error).message;
     await note(`Refund declined: ${reason}.`).catch(() => undefined);
-    return reportResult({ status: 'failed', message: reason });
+    return report({ status: 'failed', message: reason });
   }
 }

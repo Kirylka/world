@@ -155,6 +155,14 @@ bad verdict. They post the clients × scenarios grid and the comparison with the
 See [docs/ci.md](docs/ci.md). `pirx report <dir> --markdown | --junit <file>` and `pirx compare --markdown`
 give the same output anywhere else.
 
+### Inside Vitest, next to vitest-evals
+
+Reply judges and Pirx answer different questions: is what the agent said good, and did it do it?
+[`examples/vitest-evals`](examples/vitest-evals) runs both on the same agent run in one Vitest suite,
+including replies that score 1.00 ("I've passed this to our refunds team") on runs Pirx fails (the
+case was never escalated). `packages/vitest` is the thin helper behind it: `runPirx()` runs one
+client × scenario cell from a test, and `expect(run).toPassPirx()` fails with Pirx's reasons.
+
 ### Keeping secrets out of reports
 
 Values of variables in `execution.passEnv` are scrubbed from every report, and so are
