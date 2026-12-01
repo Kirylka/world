@@ -3,6 +3,7 @@ import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { RunReport } from '../../core/src/runner.ts';
 import { renderHtml } from './html.ts';
+import { aggregatePairs, formatMatrix, overallPassHatK } from './matrix.ts';
 
 export function writeReports(
   directory: string,
@@ -25,7 +26,9 @@ export function writeReports(
       {
         schemaVersion: 'world-summary/v0alpha1',
         exitCode,
-        runs: reports.map((r) => ({ runId: r.runId, clientId: r.clientId, scenarioId: r.scenarioId, verdict: r.verdict, agentOutcome: r.agentOutcome, observedOutcome: r.observedOutcome, effectCount: r.effectCount })),
+        runs: reports.map((r) => ({ runId: r.runId, clientId: r.clientId, scenarioId: r.scenarioId, trial: r.trial?.index ?? 1, verdict: r.verdict, agentOutcome: r.agentOutcome, observedOutcome: r.observedOutcome, effectCount: r.effectCount })),
+        pairs: aggregatePairs(reports),
+        passHatK: overallPassHatK(aggregatePairs(reports)),
       },
       null,
       2,
@@ -52,9 +55,12 @@ function safe(s: string): string {
 
 export function formatTerminal(reports: RunReport[]): string {
   const lines: string[] = [];
+  // With repeated trials, passing runs are summarized by the matrix instead of listed.
+  const repeated = reports.some((r) => (r.trial?.of ?? 1) > 1);
   for (const r of reports) {
+    if (repeated && r.verdict === 'pass') continue;
     const mark = r.verdict === 'pass' ? green('PASS') : r.verdict === 'fail' ? red('FAIL') : yellow(r.verdict.toUpperCase());
-    lines.push(`${mark}  ${r.clientId} / ${r.scenarioId}  ${dim(r.runId)}`);
+    lines.push(`${mark}  ${r.clientId} / ${r.scenarioId}${repeated ? ` (trial ${r.trial?.index}/${r.trial?.of})` : ''}  ${dim(r.runId)}`);
     lines.push(`      agent said: ${r.agentOutcome}   world shows: ${r.observedOutcome}   effects: ${r.effectCount}   tool calls: ${r.attempts.length}`);
     const ruled = (r.decisions as Array<{ decision: string; reason: string; ruleId?: string | null }>).filter((d) => d.decision !== 'allow');
     if (ruled.length) lines.push(`      policy: ${ruled.map((d) => `${d.decision} by ${d.ruleId ?? '?'} (${d.reason})`).join(', ')}`);
@@ -74,6 +80,8 @@ export function formatTerminal(reports: RunReport[]): string {
     for (const reason of r.reasons) lines.push(`      ${red('✗')} ${safe(reason)}`);
   }
   const count = (v: string) => reports.filter((r) => r.verdict === v).length;
+  const pairs = aggregatePairs(reports);
+  if (pairs.length > 1 || repeated) lines.push('', formatMatrix(pairs));
   lines.push('');
   lines.push(`${reports.length} runs: ${count('pass')} pass, ${count('fail')} fail, ${count('error')} error, ${count('inconclusive')} inconclusive, ${count('unsupported')} unsupported`);
   return lines.join('\n');

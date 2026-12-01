@@ -46,3 +46,13 @@ tests go through `runMatrix` / the CLI with real agent subprocesses.
 | D04 | An expected change that did not happen fails as missing | ✅ | `state-diff.test`, end to end |
 | D05 | Strict spec parsing, unknown references rejected at load time | ✅ | `state-diff.test` |
 | D06 | All example runs, including duplicate triggers and faults, have a clean diff | ✅ | `state-diff.test` |
+
+## Agency client matrix
+
+| ID | Check | Status | Where |
+| --- | --- | --- | --- |
+| M01 | Profiles extend an abstract base: override by id, add, remove, rule origins | ✅ | `matrix.test` |
+| M02 | Inheritance errors: unknown removeRules id, kind change, missing base, cycles | ✅ | `matrix.test` |
+| M03 | Clients × scenarios matrix in terminal, `summary.json` and HTML | ✅ | `matrix.test` |
+| M04 | pass^k from repeated trials (fresh World per trial) exposes a flaky agent | ✅ | `matrix.test` (`tests/fixtures/agents/flaky.ts`) |
+| M05 | Compare uses effective rules: refactoring into a base is not a change; rule edits are listed rule by rule with the deciding rule | ✅ | `matrix.test` |

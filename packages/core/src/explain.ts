@@ -40,10 +40,14 @@ export function explainRefund(client: ClientProfile, scenario: Scenario): Decisi
 }
 
 export function formatRules(client: ClientProfile): string {
-  const lines = [`client ${client.id}  policy ${client.policyHash}`, `tools: ${client.policy.allowTools.join(', ')}`];
+  const lines = [`client ${client.id}  policy ${client.policyHash}`];
+  if (client.extends.length) lines.push(`extends ${client.extends.join(' -> ')}`);
+  lines.push(`tools: ${client.policy.allowTools.join(', ')}`);
   for (const r of client.policy.rules) {
     const { id, kind, ...params } = r;
-    lines.push(`  ${id.padEnd(28)} ${kind.padEnd(26)} ${Object.entries(params).map(([k, v]) => `${k}=${Array.isArray(v) ? v.join(',') : v}`).join(' ')}`);
+    const origin = client.ruleOrigins[id];
+    const inherited = origin && !client.file.endsWith(origin);
+    lines.push(`  ${id.padEnd(28)} ${kind.padEnd(26)} ${Object.entries(params).map(([k, v]) => `${k}=${Array.isArray(v) ? v.join(',') : v}`).join(' ')}${inherited ? `  (from ${origin})` : ''}`);
   }
   return lines.join('\n');
 }

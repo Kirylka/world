@@ -21,7 +21,7 @@ export interface WorldConfig {
   template: 'support-refunds';
   backend: { kind: 'emulate' };
   policy: { mode: 'enforce' };
-  execution: { isolation: 'trusted-local'; timeoutMs: number; drainTimeoutMs: number; maxToolCalls: number; maxConcurrentRuns: 1; modelMode: 'scripted' | 'live'; passEnv: string[] };
+  execution: { isolation: 'trusted-local'; timeoutMs: number; drainTimeoutMs: number; maxToolCalls: number; maxConcurrentRuns: 1; modelMode: 'scripted' | 'live'; passEnv: string[]; trials: number };
   /** redact: field names whose values never appear in any report (matched case-insensitively, at any depth). */
   report: { directory: string; formats: Array<'json' | 'html'>; redact: string[] };
   clients: ClientProfile[];
@@ -38,6 +38,12 @@ export interface ClientProfile {
   policy: ClientPolicy;
   /** sha256 of the normalized policy; it changes only when the effective rules change. */
   policyHash: string;
+  /** sha256 of the whole effective profile (policy, tenant, currency, fixture parameters). */
+  profileHash: string;
+  /** Base profiles this one inherits from, nearest first, relative to world.yaml. */
+  extends: string[];
+  /** For each rule id, the profile file that last defined or overrode it. */
+  ruleOrigins: Record<string, string>;
   fixtureParameters: { customerName: string; orderAmountMinor: number };
 }
 
@@ -157,7 +163,7 @@ export function loadConfig(path: string): WorldConfig {
   const policy = obj(w.policy ?? { mode: 'enforce' }, 'world.yaml.policy');
   only(policy, ['mode'], 'world.yaml.policy');
   const ex = obj(w.execution ?? {}, 'world.yaml.execution');
-  only(ex, ['isolation', 'timeoutMs', 'drainTimeoutMs', 'maxToolCalls', 'maxConcurrentRuns', 'modelMode', 'passEnv'], 'world.yaml.execution');
+  only(ex, ['isolation', 'timeoutMs', 'drainTimeoutMs', 'maxToolCalls', 'maxConcurrentRuns', 'modelMode', 'passEnv', 'trials'], 'world.yaml.execution');
   const rep = obj(w.report ?? {}, 'world.yaml.report');
   only(rep, ['directory', 'formats', 'redact'], 'world.yaml.report');
 
@@ -176,7 +182,8 @@ export function loadConfig(path: string): WorldConfig {
 
   const clientFiles = listOf(w.clients, 'world.yaml.clients').flatMap((p) => expand(p, root));
   const scenarioFiles = listOf(w.scenarios, 'world.yaml.scenarios').flatMap((p) => expand(p, root));
-  const clients = clientFiles.map((f) => loadClient(f, hashes, root));
+  // Abstract profiles are bases for `extends`: they are never run, even when a glob matches them.
+  const clients = clientFiles.map((f) => loadClient(f, hashes, root)).filter((c): c is ClientProfile => c !== null);
   const ids = new Set<string>();
   for (const c of clients) {
     if (ids.has(c.id)) throw new ConfigError(`duplicate client id "${c.id}"`);
@@ -200,6 +207,8 @@ export function loadConfig(path: string): WorldConfig {
       maxConcurrentRuns: ex.maxConcurrentRuns === undefined ? 1 : (int(ex, 'maxConcurrentRuns', 'world.yaml.execution', 1, 1) as 1),
       modelMode: oneOf(ex, 'modelMode', ['scripted', 'live'] as const, 'world.yaml.execution', 'scripted'),
       passEnv: passEnv as string[],
+      // Repetitions of each client x scenario pair; > 1 is for live models (pass^k).
+      trials: ex.trials === undefined ? 1 : int(ex, 'trials', 'world.yaml.execution', 1, 100),
     },
     report: { directory: resolve(root, typeof rep.directory === 'string' ? rep.directory : './.world/runs'), formats: [...new Set(['json', ...formats])] as Array<'json' | 'html'>, redact: redact as string[] },
     clients,
@@ -213,13 +222,81 @@ function listOf(v: unknown, where: string): string[] {
   return v;
 }
 
-function loadClient(file: string, hashes: Record<string, string>, root: string): ClientProfile {
+const MAX_EXTENDS_DEPTH = 5;
+
+interface ResolvedRaw {
+  raw: Record<string, unknown>;
+  chain: string[];
+  origins: Record<string, string>;
+}
+
+/**
+ * Reads a client profile and folds in its `extends` chain (v0alpha2 only).
+ * - scalars and fixtureParameters: the child wins, field by field
+ * - policy.allowTools: the child's list replaces the parent's
+ * - policy.rules: a child rule with a parent's id is merged onto it (kind must not change);
+ *   new ids are appended; policy.removeRules drops inherited rules by id
+ */
+function resolveClientRaw(file: string, hashes: Record<string, string>, root: string, seen: string[]): ResolvedRaw {
   const where = relativeTo(root, file);
+  if (seen.includes(file)) throw new ConfigError(`${where}: extends cycle (${[...seen, file].map((f) => relativeTo(root, f)).join(' -> ')})`);
+  if (seen.length > MAX_EXTENDS_DEPTH) throw new ConfigError(`${where}: extends chain deeper than ${MAX_EXTENDS_DEPTH}`);
   const c = obj(readYaml(file, hashes, root), where);
-  only(c, ['schemaVersion', 'id', 'tenantId', 'currency', 'policy', 'fixtureParameters'], where);
+  if (c.extends === undefined) {
+    const policy = c.policy && typeof c.policy === 'object' ? (c.policy as Record<string, unknown>) : {};
+    if (policy.removeRules !== undefined) throw new ConfigError(`${where}.policy.removeRules: only valid with extends`);
+    const rules = Array.isArray(policy.rules) ? policy.rules : [];
+    return { raw: c, chain: [], origins: Object.fromEntries(rules.map((r) => [String((r as { id?: unknown })?.id), where])) };
+  }
+  if (c.schemaVersion !== 'world-client/v0alpha2') throw new ConfigError(`${where}.extends: needs schemaVersion world-client/v0alpha2`);
+  if (typeof c.extends !== 'string' || !/\.ya?ml$/.test(c.extends)) throw new ConfigError(`${where}.extends: expected a relative path to a profile .yaml`);
+  const parentFile = resolve(dirname(file), c.extends);
+  if (!existsSync(parentFile)) throw new ConfigError(`${where}.extends: not found: ${c.extends}`);
+  const parent = resolveClientRaw(parentFile, hashes, root, [...seen, file]);
+  if (parent.raw.schemaVersion !== 'world-client/v0alpha2') throw new ConfigError(`${where}.extends: base ${relativeTo(root, parentFile)} must be world-client/v0alpha2`);
+
+  const pp = (parent.raw.policy ?? {}) as Record<string, unknown>;
+  const cp = c.policy === undefined ? {} : obj(c.policy, `${where}.policy`);
+  const rules = (Array.isArray(pp.rules) ? pp.rules : []).map((r) => ({ ...(r as Record<string, unknown>) }));
+  const origins = { ...parent.origins };
+  const removeRules = cp.removeRules ?? [];
+  if (!Array.isArray(removeRules) || !removeRules.every((x) => typeof x === 'string')) throw new ConfigError(`${where}.policy.removeRules: expected a list of rule ids`);
+  for (const id of removeRules as string[]) {
+    const i = rules.findIndex((r) => r.id === id);
+    if (i < 0) throw new ConfigError(`${where}.policy.removeRules: no inherited rule "${id}"`);
+    rules.splice(i, 1);
+    delete origins[id];
+  }
+  if (cp.rules !== undefined && !Array.isArray(cp.rules)) throw new ConfigError(`${where}.policy.rules: expected a list of rules`);
+  for (const [i, r] of ((cp.rules as unknown[]) ?? []).entries()) {
+    const child = obj(r, `${where}.policy.rules[${i}]`);
+    const at = rules.findIndex((x) => x.id === child.id);
+    if (at >= 0) {
+      if (child.kind !== undefined && child.kind !== rules[at]!.kind) throw new ConfigError(`${where}.policy.rules[${i}]: cannot change the kind of inherited rule "${String(child.id)}"; remove it and add a new one`);
+      rules[at] = { ...rules[at], ...child };
+    } else rules.push({ ...child });
+    origins[String(child.id)] = where;
+  }
+  const { extends: _e, abstract: _a, policy: _p, fixtureParameters: cfp, ...own } = c;
+  const merged: Record<string, unknown> = {
+    ...Object.fromEntries(Object.entries(parent.raw).filter(([k]) => k !== 'abstract' && k !== 'extends')),
+    ...own,
+    ...(c.abstract === undefined ? {} : { abstract: c.abstract }),
+    policy: { ...(pp.allowTools !== undefined ? { allowTools: pp.allowTools } : {}), ...(cp.allowTools !== undefined ? { allowTools: cp.allowTools } : {}), rules },
+    fixtureParameters: { ...((parent.raw.fixtureParameters as object) ?? {}), ...((cfp as object) ?? {}) },
+  };
+  return { raw: merged, chain: [relativeTo(root, parentFile), ...parent.chain], origins };
+}
+
+function loadClient(file: string, hashes: Record<string, string>, root: string): ClientProfile | null {
+  const where = relativeTo(root, file);
+  const { raw: c, chain, origins } = resolveClientRaw(file, hashes, root, []);
+  only(c, ['schemaVersion', 'id', 'tenantId', 'currency', 'policy', 'fixtureParameters', 'abstract', 'extends'], where);
   if (c.schemaVersion !== 'world-client/v0alpha1' && c.schemaVersion !== 'world-client/v0alpha2') {
     throw new ConfigError(`${where}: schemaVersion must be "world-client/v0alpha2" (or the older v0alpha1), got ${JSON.stringify(c.schemaVersion)}`);
   }
+  if (c.abstract !== undefined && typeof c.abstract !== 'boolean') throw new ConfigError(`${where}.abstract: expected true or false`);
+  if (c.abstract === true) return null;
   const p = obj(c.policy, `${where}.policy`);
   let rules: Rule[];
   if (c.schemaVersion === 'world-client/v0alpha1') {
@@ -231,7 +308,7 @@ function loadClient(file: string, hashes: Record<string, string>, root: string):
       approvalWhenOverLimit: bool(p, 'approvalWhenOverLimit', `${where}.policy`),
     });
   } else {
-    only(p, ['allowTools', 'rules'], `${where}.policy`);
+    only(p, ['allowTools', 'rules', 'removeRules'], `${where}.policy`);
     try {
       rules = parseRules(p.rules, `${where}.policy.rules`);
     } catch (e) {
@@ -244,14 +321,20 @@ function loadClient(file: string, hashes: Record<string, string>, root: string):
   }
   const fp = obj(c.fixtureParameters, `${where}.fixtureParameters`);
   only(fp, ['customerName', 'orderAmountMinor'], `${where}.fixtureParameters`);
-  return {
-    file,
+  const profile = {
     id: str(c, 'id', where),
     tenantId: str(c, 'tenantId', where),
     currency: oneOf(c, 'currency', ['EUR'] as const, where),
     policy: { allowTools: allow as ToolName[], rules },
-    policyHash: sha256(JSON.stringify({ allowTools: allow, rules })),
     fixtureParameters: { customerName: text(fp, 'customerName', `${where}.fixtureParameters`), orderAmountMinor: int(fp, 'orderAmountMinor', `${where}.fixtureParameters`) },
+  };
+  return {
+    file,
+    ...profile,
+    policyHash: sha256(JSON.stringify({ allowTools: allow, rules })),
+    profileHash: sha256(JSON.stringify(profile)),
+    extends: chain,
+    ruleOrigins: c.schemaVersion === 'world-client/v0alpha1' ? Object.fromEntries(rules.map((r) => [r.id, where])) : Object.fromEntries(rules.map((r) => [r.id, origins[r.id] ?? where])),
   };
 }
 

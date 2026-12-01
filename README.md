@@ -5,7 +5,7 @@ client's rules. Then it checks what actually changed: which actions ran, which d
 changed, and whether that matches what should have happened. It doesn't take the
 agent's word for it.
 
-> **Status: Stage C + governance rules as data + state-diff contract.** It works end to end on World's own demo
+> **Status: Stage C + governance rules as data + state-diff contract + agency client matrix.** It works end to end on World's own demo
 > contract, but it is not a public MVP until a real pilot workflow is connected.
 > See [docs/adr/0001-emulate-backend.md](docs/adr/0001-emulate-backend.md) for the backend decision.
 
@@ -37,6 +37,24 @@ npm run world -- compare --baseline .world/baseline --candidate .world/candidate
 dropped scenario. If a client profile, scenario, `world.yaml` or the template changed
 between the two runs, a newly passing pair is marked "rules changed" and isn't credited
 to the agent. `world report <dir> [--html]` re-renders a saved run.
+
+`compare` is rule-aware. Client profiles are compared by their effective rules, not their
+files: moving rules into a shared base or adding comments is not a change, while editing a
+base changes every client that extends it. When rules did change, compare lists them rule by
+rule (`~ beta-auto-refund-limit: maxMinor 2000 -> 5000`) and shows when a different rule
+decided the case (`decided by: beta-auto-refund-limit -> no rule`).
+
+### Live models: repeated trials and pass^k
+
+```sh
+npm run world -- test --config world.yaml --agent ./agent.ts --trials 5   # or execution.trials
+```
+
+Each client × scenario pair runs in 5 fresh Worlds. A pair passes only if every trial passes,
+and the report shows `passes/trials` per pair plus pass^k for k = 1..n (the chance that k
+independent trials all pass, estimated as C(c,k)/C(n,k), the metric from
+[τ²-bench](https://github.com/sierra-research/tau2-bench); no code borrowed). A 90%-reliable
+agent looks fine at pass^1 and much worse at pass^5.
 
 ### Keeping secrets out of reports
 
@@ -89,6 +107,40 @@ npm run world -- policy explain --config world.yaml --client beta --scenario old
 Each profile also gets a policy hash (`sha256` of its tools and rules), recorded in every
 report. Old `world-client/v0alpha1` profiles still load: their limit and budget fields become
 the rules `automatic-refund-limit` and `world-budget`.
+
+### One base, many clients
+
+An agency usually has house rules plus per-client exceptions. A profile can extend a base:
+
+```yaml
+# clients/base/agency.yaml
+schemaVersion: world-client/v0alpha2
+abstract: true            # never run on its own, even if a glob matches it
+currency: EUR
+policy:
+  allowTools: [orders.get, refunds.request, operations.get]
+  rules:
+    - { id: world-budget, kind: budget-cap, maxMinor: 10000 }
+    - { id: auto-refund-limit, kind: amount-limit, maxMinor: 5000, onExceed: require_approval }
+    - { id: refund-window, kind: order-age, maxDays: 30, onExceed: require_approval }
+
+# clients/beta.yaml
+schemaVersion: world-client/v0alpha2
+extends: ./base/agency.yaml
+id: beta
+tenantId: tenant_beta
+policy:
+  removeRules: [refund-window]
+  rules:
+    - { id: auto-refund-limit, maxMinor: 2000 }      # same id: overrides only maxMinor
+    - { id: beta-refund-window, kind: order-age, maxDays: 14, onExceed: deny }
+```
+
+Scalars and `fixtureParameters` are overridden field by field, `allowTools` is replaced,
+rules are matched by id (a rule's kind can't change), new rules are appended and
+`removeRules` drops inherited ones. Chains go up to 5 levels; cycles are rejected.
+`world policy show` prints where each rule comes from. `world test` ends with a
+clients × scenarios matrix, in the terminal and at the top of `report.html`.
 
 ## State-diff contract
 
@@ -155,7 +207,8 @@ the verdict comes from World state.
   three deliberately wrong ones (`false-success`, `ignores-approval`, `no-retry`).
 - `tests/`: Stage A (foundation), B (end-to-end) and C (dangerous scenarios) acceptance tests.
   [docs/acceptance-matrix.md](docs/acceptance-matrix.md) maps them to T01–T18.
-  `tests/rules.test.ts` covers the rules engine and `world policy`; `tests/state-diff.test.ts` the state-diff contract.
+  `tests/rules.test.ts` covers the rules engine and `world policy`; `tests/state-diff.test.ts` the state-diff contract;
+  `tests/matrix.test.ts` inheritance, the matrix, rule-aware compare and pass^k.
 - `spikes/stage-a/demo.ts`: one scripted agent against the `alpha` and `beta` clients,
   with the first refund response lost after commit.
 

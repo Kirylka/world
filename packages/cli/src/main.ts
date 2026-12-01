@@ -14,7 +14,7 @@ import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 const USAGE = `Usage:
-  world test --config <world.yaml> --agent <agent file or executable> [--out <dir>] [--json]
+  world test --config <world.yaml> --agent <agent file or executable> [--trials <n>] [--out <dir>] [--json]
   world validate --config <world.yaml>
   world compare --baseline <results dir> --candidate <results dir>
   world report <results dir> [--html]
@@ -46,6 +46,7 @@ async function main(argv: string[]): Promise<number> {
       candidate: { type: 'string' },
       client: { type: 'string' },
       scenario: { type: 'string' },
+      trials: { type: 'string' },
     },
     allowPositionals: command === 'report' || command === 'policy',
     strict: true,
@@ -102,7 +103,9 @@ async function main(argv: string[]): Promise<number> {
   const agent = resolve(values.agent);
   if (!existsSync(agent)) throw new ConfigError(`agent not found: ${values.agent}`);
 
-  const reports = await runMatrix(config, agent);
+  const trials = values.trials === undefined ? undefined : Number(values.trials);
+  if (trials !== undefined && !(Number.isInteger(trials) && trials >= 1 && trials <= 100)) throw new ConfigError('--trials must be an integer from 1 to 100');
+  const reports = await runMatrix(config, agent, trials === undefined ? {} : { trials });
   const exitCode = exitCodeFor(reports);
   const written = writeReports(values.out ? resolve(values.out) : config.report.directory, reports, exitCode, values.html ? [...config.report.formats, 'html'] : config.report.formats);
 
