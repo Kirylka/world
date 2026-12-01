@@ -35,3 +35,14 @@ tests go through `runMatrix` / the CLI with real agent subprocesses.
 | G05 | Strict rule parsing with path-qualified errors; v0alpha1 profiles still load | ✅ | `rules.test`, `stage-b` config validation |
 | G06 | `world policy explain` matches the decision the World makes during a run | ✅ | `rules.test` (all 14 example runs) |
 | G07 | Agents that ignore client rules fail on rule scenarios; `decidedBy` catches the wrong rule | ✅ | `rules.test` |
+
+## State-diff contract
+
+| ID | Check | Status | Where |
+| --- | --- | --- | --- |
+| D01 | Per-entity, per-field diff between start and end state | ✅ | `state-diff.test` |
+| D02 | A real refund produces exactly the default diff; a recovery call adds nothing | ✅ | `state-diff.test` |
+| D03 | Unexpected change anywhere (another order, client policy, ledger field) fails with the exact change | ✅ | `state-diff.test` |
+| D04 | An expected change that did not happen fails as missing | ✅ | `state-diff.test`, end to end |
+| D05 | Strict spec parsing, unknown references rejected at load time | ✅ | `state-diff.test` |
+| D06 | All example runs, including duplicate triggers and faults, have a clean diff | ✅ | `state-diff.test` |

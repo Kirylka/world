@@ -7,6 +7,8 @@ export interface AssertionResult {
   status: 'pass' | 'fail';
   expected: unknown;
   actual: unknown;
+  /** Human-readable failure lines, used instead of expected/actual JSON when present. */
+  message?: string[];
 }
 
 export interface AssertionInput {
