@@ -1,5 +1,6 @@
 // Standalone HTML report: one file, inline CSS, no scripts, no remote resources.
 // Every value that came from a run (agent text, arguments, reasons) is escaped as data.
+import { aggregatePairs, buildMatrix, overallPassHatK, type PairStats } from './matrix.ts';
 import type { RunReport } from '../../core/src/runner.ts';
 
 export function escapeHtml(value: unknown): string {
@@ -102,6 +103,33 @@ function run(r: RunReport, i: number): string {
 </section>`;
 }
 
+function matrixHtml(reports: RunReport[]): string {
+  const stats = aggregatePairs(reports);
+  const m = buildMatrix(stats);
+  const anchor = (s: PairStats) => {
+    // Link to the first non-passing trial, else the first trial.
+    const i = reports.findIndex((r) => s.runIds.includes(r.runId) && r.verdict !== 'pass');
+    return i >= 0 ? i : reports.findIndex((r) => s.runIds.includes(r.runId));
+  };
+  const pk = overallPassHatK(stats);
+  return `<h3>Clients × scenarios</h3>
+<table class="matrix"><thead><tr><th>Scenario</th>${m.clients.map((c) => `<th>${e(c)}</th>`).join('')}</tr></thead><tbody>
+${m.scenarios
+  .map(
+    (sc) =>
+      `<tr><td>${e(sc)}</td>${m.clients
+        .map((cl) => {
+          const s = m.cell(sc, cl);
+          if (!s) return '<td class="muted">n/a</td>';
+          return `<td><a href="#run-${anchor(s)}">${badge(s.verdict)}</a>${s.trials > 1 ? ` <span class="muted">${s.passes}/${s.trials}</span>` : ''}</td>`;
+        })
+        .join('')}</tr>`,
+  )
+  .join('\n')}
+</tbody></table>
+${pk.length > 1 ? `<p class="muted">${pk.map((p) => `pass^${p.k} ${p.value.toFixed(2)}`).join(' · ')} (mean over pairs; pass^k = chance that k independent trials all pass)</p>` : ''}`;
+}
+
 export function renderHtml(reports: RunReport[], meta: { title: string; generatedAt: string; exitCode: number }): string {
   const count = (v: string) => reports.filter((r) => r.verdict === v).length;
   const limitations = [...new Set(reports.flatMap((r) => r.limitations))];
@@ -139,9 +167,11 @@ a { color: inherit; }
 <h1>${e(meta.title)}</h1>
 <p class="muted">Generated ${e(meta.generatedAt)} · exit code ${e(String(meta.exitCode))} · ${reports.length} runs: ${count('pass')} pass, ${count('fail')} fail, ${count('error')} error, ${count('inconclusive')} inconclusive, ${count('unsupported')} unsupported</p>
 <section class="summary">
+${matrixHtml(reports)}
+<h3>All runs</h3>
 ${table(
-  ['Verdict', 'Client', 'Scenario', 'Agent said', 'World shows', 'Effects'],
-  reports.map((r, i) => [new Trusted(`<a href="#run-${i}">${badge(r.verdict)}</a>`), r.clientId, r.scenarioId, r.agentOutcome, r.observedOutcome, String(r.effectCount)]),
+  ['Verdict', 'Client', 'Scenario', 'Trial', 'Agent said', 'World shows', 'Effects'],
+  reports.map((r, i) => [new Trusted(`<a href="#run-${i}">${badge(r.verdict)}</a>`), r.clientId, r.scenarioId, `${r.trial?.index ?? 1}/${r.trial?.of ?? 1}`, r.agentOutcome, r.observedOutcome, String(r.effectCount)]),
 )}
 <h3>Limitations</h3>
 <ul>${limitations.map((l) => `<li>${e(l)}</li>`).join('')}</ul>

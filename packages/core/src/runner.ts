@@ -10,7 +10,7 @@ import { runAgent } from './agent-adapter.ts';
 import { assertionSets, observedOutcome, type AssertionResult } from './assertions.ts';
 import { checkDiff, describeDiffProblems, diffSnapshots, resolveSpec, type DiffResult } from './state-diff.ts';
 import { DEFAULT_CHANGES, diffRefs, snapshotEntities } from '../../../templates/support-refunds/entities.ts';
-import { sha256, type ClientProfile, type Scenario, type WorldConfig } from './config.ts';
+import { sha256, ConfigError, type ClientProfile, type Scenario, type WorldConfig } from './config.ts';
 import { EMULATE_VERSION } from '../../backend-emulate/src/index.ts';
 import { CONTRACT_VERSION, type SupportRefundsState } from '../../../templates/support-refunds/contract.ts';
 import type { Attempt } from './gateway.ts';
@@ -33,7 +33,9 @@ export interface RunReport {
   inputs: { world: string; client: string; scenario: string };
   fixture: { kind: string; seed: number; clock: string; params: Scenario['fixtureParams'] };
   /** The client's effective governance rules and their hash, as evaluated in this run. */
-  policy: { hash: string; rules: unknown[] };
+  policy: { hash: string; rules: unknown[]; profileHash?: string; extends?: string[]; ruleOrigins?: Record<string, string> };
+  /** Which repetition of this client x scenario pair this is (pass^k for live models). */
+  trial?: { index: number; of: number };
   trigger: Scenario['trigger'];
   expected: { terminalStatus: string; assertionSet: string; requiredFaults: string[] };
   agentOutcome: string;
@@ -93,7 +95,9 @@ function gitCommit(dir: string): string | null {
   }
 }
 
-export async function runMatrix(config: WorldConfig, agentPath: string): Promise<RunReport[]> {
+export async function runMatrix(config: WorldConfig, agentPath: string, options: { trials?: number } = {}): Promise<RunReport[]> {
+  const trials = options.trials ?? config.execution.trials;
+  if (!Number.isInteger(trials) || trials < 1 || trials > 100) throw new ConfigError('trials must be an integer from 1 to 100');
   const shared = {
     agentHash: sha256(readFileSync(agentPath)),
     templateHash: templateHash(),
@@ -110,7 +114,8 @@ export async function runMatrix(config: WorldConfig, agentPath: string): Promise
     for (const client of config.clients) {
       const expectation = scenario.expectations[client.id];
       if (!expectation) continue; // scenario does not apply to this client
-      reports.push(redactReport(await runOne(config, client, scenario, agentPath, shared), redaction));
+      // Each trial is a fresh World: trials never see each other's state (pass^k needs independence).
+      for (let t = 1; t <= trials; t++) reports.push(redactReport(await runOne(config, client, scenario, agentPath, shared, t, trials), redaction));
     }
   }
   return reports;
@@ -122,6 +127,8 @@ async function runOne(
   scenario: Scenario,
   agentPath: string,
   shared: { agentHash: string; templateHash: string; gitCommit: string | null },
+  trial = 1,
+  trials = 1,
 ): Promise<RunReport> {
   const expectation = scenario.expectations[client.id]!;
   const runId = `run_${randomBytes(6).toString('hex')}`;
@@ -138,7 +145,8 @@ async function runOne(
     hashes: { config: config.hashes, agent: shared.agentHash, template: shared.templateHash, gitCommit: shared.gitCommit },
     inputs: { world: relative(config, config.file), client: relative(config, client.file), scenario: relative(config, scenario.file) },
     fixture: { kind: scenario.fixture, seed: scenario.seed, clock: scenario.clock, params: scenario.fixtureParams },
-    policy: { hash: client.policyHash, rules: client.policy.rules },
+    policy: { hash: client.policyHash, rules: client.policy.rules, profileHash: client.profileHash, extends: client.extends, ruleOrigins: client.ruleOrigins },
+    trial: { index: trial, of: trials },
     trigger: scenario.trigger,
     expected: expectation,
     limitations: LIMITATIONS,
