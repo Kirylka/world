@@ -80,3 +80,13 @@ tests go through `runMatrix` / the CLI with real agent subprocesses.
 | C03 | Shared run script: passing run becomes the baseline, a bad agent fails and is compared against it, a failing run never replaces the baseline | ✅ | `ci.test` |
 | C04 | GitHub Action definition is consistent; the repo's own CI runs it and expects it to fail a bad agent | ✅ | `ci.test`, `.github/workflows/ci.yml` |
 | C05 | CircleCI config is generated from the orb; every parameter used is declared | ✅ | `ci.test` (orb not yet validated by the CircleCI CLI) |
+
+## Trace viewer
+
+| ID | Check | Status | Where |
+| --- | --- | --- | --- |
+| V01 | The emulator journals every command: its decisions and exactly which entities it changed | ✅ | `trace.test` |
+| V02 | Gateway attempts carry timing, their journal entry and what the agent received; the agent never sees journal ids | ✅ | `trace.test` |
+| V03 | `world test` writes one trace per run, linked from `report.html`; `world trace` re-renders and filters, failing runs first | ✅ | `trace.test` |
+| V04 | A lost response shows the fault, the committed change and that the agent received nothing, on one timeline | ✅ | `trace.test` |
+| V05 | Traces escape agent text, load nothing remote and keep redacted values out | ✅ | `trace.test` |

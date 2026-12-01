@@ -33,6 +33,13 @@ export interface Attempt {
   delivery: 'in_flight' | 'responded' | 'connection_reset' | 'rejected';
   httpStatus?: number;
   faultId?: string;
+  /** Milliseconds since the gateway started, when the call arrived, and how long it took. */
+  atMs?: number;
+  durationMs?: number;
+  /** The backend journal entry for this call (trace viewer), when the backend keeps one. */
+  journalSeq?: number;
+  /** What the agent received (absent for a connection reset). */
+  response?: unknown;
 }
 
 export interface SessionContext {
@@ -54,12 +61,17 @@ export interface GatewayOptions<Result> {
   /** Tells the gateway whether a backend result committed a NEW effect (for after-effect faults). */
   committedNewEffect(result: Result): boolean;
   httpStatus(result: Result): number;
+  /** The part of a backend result the agent may see, and the journal id to keep for the trace. */
+  publicBody?(result: Result): unknown;
+  journalSeq?(result: Result): number | undefined;
   faults?: FaultSpec[];
   maxToolCalls?: number;
 }
 
 export interface Gateway {
   url: string;
+  /** Milliseconds since the gateway started: the trace's time axis. */
+  elapsedMs(): number;
   issueSession(ctx: SessionContext): string;
   revokeAll(): void;
   attempts(): readonly Attempt[];
@@ -83,6 +95,8 @@ export async function startGateway<Result>(opts: GatewayOptions<Result>): Promis
   let accepting = true;
   let closing: Promise<{ drained: boolean }> | undefined;
   let seq = 0;
+  const started = performance.now();
+  const now = () => Math.round((performance.now() - started) * 10) / 10;
 
   const server = createServer((req, res) => {
     const task = handle(req, res).catch(() => {
@@ -122,6 +136,7 @@ export async function startGateway<Result>(opts: GatewayOptions<Result>): Promis
       caseId: ctx?.caseId ?? null,
       arguments: args,
       delivery: 'in_flight',
+      atMs: now(),
     };
     attempts.push(attempt);
 
@@ -139,6 +154,8 @@ export async function startGateway<Result>(opts: GatewayOptions<Result>): Promis
     }
 
     const result = await opts.command(ctx, tool, args as Record<string, unknown>);
+    const journalSeq = opts.journalSeq?.(result);
+    if (journalSeq !== undefined) attempt.journalSeq = journalSeq;
 
     if (fault?.stage === 'response_delay') {
       markFault(fault.id, 'reached', attempt.attemptId);
@@ -154,7 +171,7 @@ export async function startGateway<Result>(opts: GatewayOptions<Result>): Promis
       }
       markFault(fault.id, 'not_reached');
     }
-    return finish(res, attempt, opts.httpStatus(result), result, 'responded');
+    return finish(res, attempt, opts.httpStatus(result), opts.publicBody ? opts.publicBody(result) : result, 'responded');
   }
 
   function markFault(id: string, status: FaultOutcome['status'], attemptId?: string) {
@@ -164,6 +181,7 @@ export async function startGateway<Result>(opts: GatewayOptions<Result>): Promis
   function reset(res: ServerResponse, attempt: Attempt, faultId: string) {
     attempt.delivery = 'connection_reset';
     attempt.faultId = faultId;
+    attempt.durationMs = Math.round((now() - (attempt.atMs ?? 0)) * 10) / 10;
     // TCP RST: the client sees ECONNRESET / "fetch failed", never a JSON body.
     res.socket?.resetAndDestroy();
   }
@@ -172,6 +190,8 @@ export async function startGateway<Result>(opts: GatewayOptions<Result>): Promis
   function finish(res: ServerResponse, attempt: Attempt, status: number, body: unknown, delivery: Attempt['delivery'] = 'rejected') {
     attempt.delivery = delivery;
     attempt.httpStatus = status;
+    attempt.durationMs = Math.round((now() - (attempt.atMs ?? 0)) * 10) / 10;
+    attempt.response = body;
     send(res, status, body);
   }
 
@@ -181,6 +201,7 @@ export async function startGateway<Result>(opts: GatewayOptions<Result>): Promis
 
   return {
     url: `http://127.0.0.1:${port}`,
+    elapsedMs: now,
     issueSession(ctx) {
       const token = randomBytes(32).toString('hex');
       sessions.set(token, structuredClone(ctx));

@@ -11,6 +11,7 @@ import { compareBatches, formatComparison, loadBatch } from '../../report/src/co
 import { renderHtml } from '../../report/src/html.ts';
 import { markdownComparison, markdownSummary } from '../../report/src/markdown.ts';
 import { junitXml } from '../../report/src/junit.ts';
+import { renderTrace, traceFileName } from '../../report/src/trace.ts';
 import { explainRefund, findClient, findScenario, formatExplanation, formatRules } from '../../core/src/explain.ts';
 import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -20,6 +21,7 @@ const USAGE = `Usage:
   world validate --config <world.yaml>
   world compare --baseline <results dir> --candidate <results dir> [--json | --markdown]
   world report <results dir> [--html | --markdown | --junit <file>]
+  world trace <results dir> [--client <id>] [--scenario <id>]   writes and prints offline trace files
   world policy show --config <world.yaml> [--client <id>]
   world policy explain --config <world.yaml> --client <id> --scenario <id>
 
@@ -52,7 +54,7 @@ async function main(argv: string[]): Promise<number> {
       markdown: { type: 'boolean', default: false },
       junit: { type: 'string' },
     },
-    allowPositionals: command === 'report' || command === 'policy',
+    allowPositionals: command === 'report' || command === 'policy' || command === 'trace',
     strict: true,
   });
 
@@ -74,6 +76,21 @@ async function main(argv: string[]): Promise<number> {
       console.log(p);
     } else console.log(formatTerminal(reports));
     return exitCode;
+  }
+
+  if (command === 'trace') {
+    if (positionals.length !== 1) throw new ConfigError('trace needs one results directory');
+    const { dir, reports } = loadBatch(resolve(positionals[0]!));
+    const picked = reports.filter((r) => (!values.client || r.clientId === values.client) && (!values.scenario || r.scenarioId === values.scenario));
+    if (picked.length === 0) throw new ConfigError('no run matches --client/--scenario in that batch');
+    // Failing runs first: that's usually why you opened a trace.
+    picked.sort((a, b) => Number(a.verdict === 'pass') - Number(b.verdict === 'pass'));
+    for (const r of picked) {
+      const p = join(dir, traceFileName(r));
+      writeFileSync(p, renderTrace(r));
+      console.log(`${r.verdict.padEnd(12)} ${p}`);
+    }
+    return 0;
   }
 
   const config = loadConfig(values.config!);

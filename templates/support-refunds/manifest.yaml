@@ -21,7 +21,7 @@ semantics:
   explainableDecisions: true     # every decision records ruleId and the per-rule trace
 stateDiff:                       # entities.ts
   entities: [customer, order, case, note, operation, effect, ledger, world]
-  notDiffed: [decisions, counters]   # audit log (decidedBy, blockedAttempts) and id bookkeeping
+  notDiffed: [decisions, journal, counters]   # audit logs (decidedBy, blockedAttempts, traces) and id bookkeeping
 rules:                           # client-configurable rule kinds (rules.ts)
   - amount-limit
   - budget-cap

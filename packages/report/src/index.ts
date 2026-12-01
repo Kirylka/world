@@ -3,6 +3,7 @@ import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { RunReport } from '../../core/src/runner.ts';
 import { renderHtml } from './html.ts';
+import { renderTrace, traceFileName } from './trace.ts';
 import { markdownSummary } from './markdown.ts';
 import { junitXml } from './junit.ts';
 import { aggregatePairs, formatMatrix, overallPassHatK } from './matrix.ts';
@@ -42,6 +43,8 @@ export function writeReports(
   let htmlPath: string | undefined;
   if (formats.includes('html')) {
     htmlPath = join(dir, 'report.html');
+    // One offline trace per run, linked from report.html.
+    for (const r of reports) writeFileSync(join(dir, traceFileName(r)), renderTrace(r));
     writeFileSync(htmlPath, renderHtml(reports, { title: 'World test report', generatedAt: new Date().toISOString(), exitCode }));
   }
   return { dir, summaryPath, ...(htmlPath ? { htmlPath } : {}), runPaths };

@@ -123,6 +123,20 @@ export interface DecisionRecord {
   trace?: RuleTrace[];
 }
 
+/** One business command as the service saw it: for the trace viewer. Not diffed. */
+export interface JournalEntry {
+  seq: number;
+  tool: string;
+  caseId: string;
+  ok: boolean;
+  httpStatus: number;
+  reason?: string;
+  /** Policy decisions recorded while handling this command (DecisionRecord.seq). */
+  decisionSeqs: number[];
+  /** Exactly what this command changed, entity by entity (state-diff format). */
+  changes: unknown[];
+}
+
 /** Complete backend state. JSON-compatible so Emulate can clone/snapshot it. */
 export interface SupportRefundsState {
   world: { runId: string; generation: number; clock: string; seed: number };
@@ -136,6 +150,7 @@ export interface SupportRefundsState {
   operations: Record<string, Operation>; // by operation key
   effects: Effect[];
   decisions: DecisionRecord[];
+  journal: JournalEntry[];
   ledger: { budgetMinor: number; spentMinor: number; reservedMinor: number };
   counters: { operation: number; effect: number; decision: number; note: number };
 }
@@ -147,5 +162,5 @@ export interface CommandRequest {
 }
 
 export type CommandResponse =
-  | { ok: true; result: unknown }
-  | { ok: false; status: number; reason: ReasonCode; message: string };
+  | { ok: true; result: unknown; journalSeq?: number }
+  | { ok: false; status: number; reason: ReasonCode; message: string; journalSeq?: number };
