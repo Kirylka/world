@@ -16,6 +16,8 @@ import { explainRefund, findClient, findScenario, formatExplanation, formatRules
 import { writeFileSync } from 'node:fs';
 import { dirname, join, relative } from 'node:path';
 import { scaffold } from '../../core/src/scaffold.ts';
+import { formatMutations, runMutations } from '../../core/src/mutate.ts';
+import { formatCoverage, ruleCoverage } from '../../report/src/coverage.ts';
 import { formatDraft, recordRun } from '../../core/src/record.ts';
 
 const USAGE = `Usage:
@@ -26,6 +28,9 @@ const USAGE = `Usage:
                                                                 runs a scenario and drafts its expected changes for review
   pirx compare --baseline <results dir> --candidate <results dir> [--json | --markdown]
   pirx report <results dir> [--html | --markdown | --junit <file>]
+  pirx coverage <results dir> [--json]                          client rules that never decided a case
+  pirx mutate --agent <agent> [--client <id>] [--config <pirx.yaml>] [--min-score <0..1>] [--json]
+                                                                mutates client rules; reports changes no scenario notices
   pirx trace <results dir> [--client <id>] [--scenario <id>]   writes and prints offline trace files
   pirx policy show --config <pirx.yaml> [--client <id>]
   pirx policy explain --config <pirx.yaml> --client <id> --scenario <id>
@@ -59,8 +64,9 @@ async function main(argv: string[]): Promise<number> {
       markdown: { type: 'boolean', default: false },
       junit: { type: 'string' },
       force: { type: 'boolean', default: false },
+      'min-score': { type: 'string' },
     },
-    allowPositionals: command === 'report' || command === 'policy' || command === 'trace' || command === 'init',
+    allowPositionals: command === 'report' || command === 'policy' || command === 'trace' || command === 'init' || command === 'coverage',
     strict: true,
   });
 
@@ -99,6 +105,13 @@ async function main(argv: string[]): Promise<number> {
     return 0;
   }
 
+  if (command === 'coverage') {
+    if (positionals.length !== 1) throw new ConfigError('coverage needs one results directory');
+    const cov = ruleCoverage(loadBatch(resolve(positionals[0]!)).reports);
+    console.log(values.json ? JSON.stringify(cov, null, 2) : formatCoverage(cov));
+    return 0;
+  }
+
   if (command === 'init') {
     if (positionals.length > 1) throw new ConfigError('init takes at most one directory');
     const dir = resolve(positionals[0] ?? '.');
@@ -115,6 +128,22 @@ async function main(argv: string[]): Promise<number> {
   }
 
   const config = loadConfig(values.config ?? defaultConfigPath());
+
+  if (command === 'mutate') {
+    if (!values.agent) throw new ConfigError('--agent is required (a known-good agent: mutants are judged by whether its scenarios start failing)');
+    const agent = resolve(values.agent);
+    if (!existsSync(agent)) throw new ConfigError(`agent not found: ${values.agent}`);
+    const min = values['min-score'] === undefined ? 0 : Number(values['min-score']);
+    if (!(min >= 0 && min <= 1)) throw new ConfigError('--min-score must be a number from 0 to 1');
+    const report = await runMutations(config, agent, {
+      ...(values.client ? { client: values.client } : {}),
+      onProgress: values.json ? undefined : (d, t) => process.stderr.write(`\rmutants: ${d}/${t}`),
+    });
+    if (!values.json) process.stderr.write('\n');
+    if (report.clients.every((c) => c.baselinePassing.length === 0)) throw new ConfigError('no scenario passes with the real rules: run pirx test first and fix the agent or scenarios');
+    console.log(values.json ? JSON.stringify(report, null, 2) : formatMutations(report));
+    return report.score < min ? 1 : 0;
+  }
 
   if (command === 'record') {
     if (!values.agent) throw new ConfigError('--agent is required');
@@ -188,7 +217,7 @@ async function main(argv: string[]): Promise<number> {
   const written = writeReports(values.out ? resolve(values.out) : config.report.directory, reports, exitCode, values.html ? [...config.report.formats, 'html'] : config.report.formats);
 
   if (values.json) console.log(JSON.stringify(reports, null, 2));
-  else console.log(formatTerminal(reports) + `\nreport: ${written.htmlPath ?? written.summaryPath}`);
+  else console.log(formatTerminal(reports) + `\n${formatCoverage(ruleCoverage(reports))}\nreport: ${written.htmlPath ?? written.summaryPath}`);
   return exitCode;
 }
 

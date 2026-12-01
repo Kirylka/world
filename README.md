@@ -218,6 +218,25 @@ rules are matched by id (a rule's kind can't change), new rules are appended and
 `pirx policy show` prints where each rule comes from. `pirx test` ends with a
 clients × scenarios matrix, in the terminal and at the top of `report.html`.
 
+### Are the scenarios strong enough? Rule coverage and mutation testing
+
+After every `pirx test`, and from a saved batch with `pirx coverage <dir>`, Pirx lists the client
+rules that never decided a case: they either never fired, or fired but another rule was cited
+every time. Such a rule is dead configuration or untested.
+
+```sh
+pirx mutate --agent ./known-good-agent.ts [--client beta] [--min-score 0.8]
+```
+
+`mutate` asks whether a *wrong* rule would be noticed. For each client it changes one rule at a
+time: drops it, flips its effect (`deny` ↔ `require_approval`), raises or lowers its threshold
+(×10, ÷10), or opens business hours around the clock. It then reruns that client's scenarios
+with a known-good agent. A mutant is killed when a scenario that passed with the real rules
+starts failing. One that survives means that misconfiguration would ship unnoticed, so add a
+scenario where that rule decides. Scenarios that already fail with the real rules are reported
+and can't kill anything. With `--min-score`, a score below it exits `1`, so it can gate CI.
+On the two-client example it scores 17/29: neither client's budget is ever tested, for example.
+
 ## The support desk contract (`support-refunds/v0.3`)
 
 Tools: `orders.get`, `customers.get` (the case's customer, no contact data), `cases.get`,
