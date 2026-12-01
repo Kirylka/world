@@ -3,6 +3,8 @@ import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { RunReport } from '../../core/src/runner.ts';
 import { renderHtml } from './html.ts';
+import { markdownSummary } from './markdown.ts';
+import { junitXml } from './junit.ts';
 import { aggregatePairs, formatMatrix, overallPassHatK } from './matrix.ts';
 
 export function writeReports(
@@ -34,6 +36,9 @@ export function writeReports(
       2,
     ) + '\n',
   );
+  // CI-friendly copies: a markdown summary and JUnit XML, next to the JSON.
+  writeFileSync(join(dir, 'summary.md'), markdownSummary(reports));
+  writeFileSync(join(dir, 'junit.xml'), junitXml(reports));
   let htmlPath: string | undefined;
   if (formats.includes('html')) {
     htmlPath = join(dir, 'report.html');

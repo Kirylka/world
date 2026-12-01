@@ -1,0 +1,134 @@
+name: World agent tests
+description: Run an agent in client-specific test Worlds, fail on bad verdicts, compare with the main-branch baseline and publish the report.
+author: World contributors
+branding:
+  icon: check-square
+  color: green
+
+inputs:
+  config:
+    description: Path to world.yaml, relative to working-directory.
+    required: true
+  agent:
+    description: Agent file or executable to test, relative to working-directory.
+    required: true
+  trials:
+    description: Repetitions per client x scenario (pass^k). Empty uses execution.trials from world.yaml.
+    default: ''
+  working-directory:
+    description: Directory the config and agent paths are relative to.
+    default: '.'
+  out:
+    description: Where results are written, relative to working-directory.
+    default: .world/ci
+  setup-node:
+    description: Install Node 24 with actions/setup-node. Set to false if the job already has Node 24+.
+    default: 'true'
+  baseline:
+    description: "'cache' compares with the last passing run on baseline-branch (stored in the Actions cache); 'none' skips; anything else is a path to a results directory."
+    default: cache
+  baseline-branch:
+    description: Branch whose passing runs become the baseline.
+    default: main
+  baseline-key:
+    description: Cache namespace, so several World suites in one repo keep separate baselines.
+    default: default
+  fail-on-regression:
+    description: Fail the job when compare finds a regression or a removed scenario.
+    default: 'true'
+  comment-on-pr:
+    description: "Post (and keep updating) one summary comment on the pull request. Needs `pull-requests: write`."
+    default: 'false'
+  upload-report:
+    description: Upload the results (HTML report, JSON, JUnit, markdown) as a workflow artifact.
+    default: 'true'
+  artifact-name:
+    description: Name of the uploaded artifact.
+    default: world-report
+  github-token:
+    description: Token for the PR comment.
+    default: ${{ github.token }}
+
+outputs:
+  exit-code:
+    description: "World's exit code: 0 pass, 1 failures, 2 config/infra error, 3 inconclusive, 4 unsupported."
+    value: ${{ steps.run.outputs.exit-code }}
+  compare-exit-code:
+    description: "Exit code of world compare ('' when there was no baseline)."
+    value: ${{ steps.run.outputs.compare-exit-code }}
+  report-dir:
+    description: Absolute path of the results directory.
+    value: ${{ steps.run.outputs.report-dir }}
+
+runs:
+  using: composite
+  steps:
+    - if: inputs.setup-node == 'true'
+      uses: actions/setup-node@v4
+      with:
+        node-version: '24'
+
+    - name: Install World
+      shell: bash
+      run: npm ci --omit=dev --no-audit --no-fund --prefix "$GITHUB_ACTION_PATH" >/dev/null
+
+    - name: Restore baseline
+      if: inputs.baseline == 'cache'
+      uses: actions/cache/restore@v4
+      with:
+        path: ${{ inputs.working-directory }}/${{ inputs.out }}/baseline
+        # Never an exact hit: always the newest baseline saved on the baseline branch.
+        key: world-baseline-${{ inputs.baseline-key }}-restore-${{ github.run_id }}
+        restore-keys: world-baseline-${{ inputs.baseline-key }}-
+
+    - name: Run World
+      id: run
+      shell: bash
+      working-directory: ${{ inputs.working-directory }}
+      env:
+        WORLD_CLI: ${{ github.action_path }}/packages/cli/src/main.ts
+        IN_CONFIG: ${{ inputs.config }}
+        IN_AGENT: ${{ inputs.agent }}
+        IN_TRIALS: ${{ inputs.trials }}
+        IN_OUT: ${{ inputs.out }}
+        IN_BASELINE: ${{ inputs.baseline }}
+        IN_ARTIFACT_NAME: ${{ inputs.artifact-name }}
+        NO_COLOR: '1'
+      run: bash "$GITHUB_ACTION_PATH/integrations/run.sh"
+
+    - name: Comment on the pull request
+      if: always() && inputs.comment-on-pr == 'true' && github.event_name == 'pull_request' && steps.run.outputs.report-dir != ''
+      shell: bash
+      env:
+        GH_TOKEN: ${{ inputs.github-token }}
+        PR_NUMBER: ${{ github.event.pull_request.number }}
+        MARKER: '<!-- world-ci:${{ inputs.baseline-key }} -->'
+        BODY_FILE: ${{ steps.run.outputs.report-dir }}/comment.md
+      run: bash "$GITHUB_ACTION_PATH/integrations/github/comment.sh"
+
+    - name: Upload report
+      if: always() && inputs.upload-report == 'true' && steps.run.outputs.report-dir != ''
+      uses: actions/upload-artifact@v4
+      with:
+        name: ${{ inputs.artifact-name }}
+        path: ${{ steps.run.outputs.report-dir }}/candidate
+        if-no-files-found: warn
+
+    # Only a fully passing run on the baseline branch becomes the next baseline.
+    - name: Save baseline
+      if: inputs.baseline == 'cache' && github.ref_name == inputs.baseline-branch && github.event_name != 'pull_request' && steps.run.outputs.exit-code == '0'
+      uses: actions/cache/save@v4
+      with:
+        path: ${{ inputs.working-directory }}/${{ inputs.out }}/baseline
+        key: world-baseline-${{ inputs.baseline-key }}-${{ github.sha }}-${{ github.run_attempt }}
+
+    - name: Verdict
+      shell: bash
+      env:
+        CODE: ${{ steps.run.outputs.exit-code }}
+        CMP: ${{ steps.run.outputs.compare-exit-code }}
+        FAIL_ON_REGRESSION: ${{ inputs.fail-on-regression }}
+      run: |
+        if [ "$CODE" != "0" ]; then echo "::error title=World::world test exited $CODE (1 failures, 2 config/infra error, 3 inconclusive, 4 unsupported)"; exit "$CODE"; fi
+        if [ "$FAIL_ON_REGRESSION" = "true" ] && [ "$CMP" = "1" ]; then echo "::error title=World::regressions against the baseline"; exit 1; fi
+        echo "World: all runs pass"

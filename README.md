@@ -89,6 +89,14 @@ independent trials all pass, estimated as C(c,k)/C(n,k), the metric from
 [τ²-bench](https://github.com/sierra-research/tau2-bench); no code borrowed). A 90%-reliable
 agent looks fine at pass^1 and much worse at pass^5.
 
+### In CI
+
+A GitHub Action (`uses: Kirylka/world@main`) and a CircleCI orb run `world test` and fail the build on a
+bad verdict. They post the clients × scenarios grid and the comparison with the last passing run on
+`main` (to the step summary, a PR comment or the job log) and attach the HTML report and JUnit.
+See [docs/ci.md](docs/ci.md). `world report <dir> --markdown | --junit <file>` and `world compare --markdown`
+give the same output anywhere else.
+
 ### Keeping secrets out of reports
 
 Values of variables in `execution.passEnv` are scrubbed from every report, and so are

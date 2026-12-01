@@ -9,6 +9,8 @@ import { runMatrix, exitCodeFor } from '../../core/src/runner.ts';
 import { formatTerminal, writeReports } from '../../report/src/index.ts';
 import { compareBatches, formatComparison, loadBatch } from '../../report/src/compare.ts';
 import { renderHtml } from '../../report/src/html.ts';
+import { markdownComparison, markdownSummary } from '../../report/src/markdown.ts';
+import { junitXml } from '../../report/src/junit.ts';
 import { explainRefund, findClient, findScenario, formatExplanation, formatRules } from '../../core/src/explain.ts';
 import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -16,8 +18,8 @@ import { join } from 'node:path';
 const USAGE = `Usage:
   world test --config <world.yaml> --agent <agent file or executable> [--trials <n>] [--out <dir>] [--json]
   world validate --config <world.yaml>
-  world compare --baseline <results dir> --candidate <results dir>
-  world report <results dir> [--html]
+  world compare --baseline <results dir> --candidate <results dir> [--json | --markdown]
+  world report <results dir> [--html | --markdown | --junit <file>]
   world policy show --config <world.yaml> [--client <id>]
   world policy explain --config <world.yaml> --client <id> --scenario <id>
 
@@ -47,6 +49,8 @@ async function main(argv: string[]): Promise<number> {
       client: { type: 'string' },
       scenario: { type: 'string' },
       trials: { type: 'string' },
+      markdown: { type: 'boolean', default: false },
+      junit: { type: 'string' },
     },
     allowPositionals: command === 'report' || command === 'policy',
     strict: true,
@@ -55,14 +59,16 @@ async function main(argv: string[]): Promise<number> {
   if (command === 'compare') {
     if (!values.baseline || !values.candidate) throw new ConfigError('compare needs --baseline and --candidate');
     const cmp = compareBatches(resolve(values.baseline), resolve(values.candidate));
-    console.log(values.json ? JSON.stringify(cmp, null, 2) : formatComparison(cmp));
+    console.log(values.json ? JSON.stringify(cmp, null, 2) : values.markdown ? markdownComparison(cmp) : formatComparison(cmp));
     return cmp.exitCode;
   }
   if (command === 'report') {
     if (positionals.length !== 1) throw new ConfigError('report needs one results directory');
     const { dir, reports } = loadBatch(resolve(positionals[0]!));
     const exitCode = exitCodeFor(reports);
-    if (values.html) {
+    if (values.junit) writeFileSync(resolve(values.junit), junitXml(reports));
+    if (values.markdown) console.log(markdownSummary(reports));
+    else if (values.html) {
       const p = join(dir, 'report.html');
       writeFileSync(p, renderHtml(reports, { title: 'World test report', generatedAt: new Date().toISOString(), exitCode }));
       console.log(p);
