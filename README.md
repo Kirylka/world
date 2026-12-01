@@ -29,6 +29,17 @@ npm run pirx -- test --config examples/agency-two-clients/pirx.yaml \
 The second command exits `1`. The agent says the refund is done, but the World
 shows no refund, and the report lists exactly which checks failed.
 
+### Start your own project
+
+```sh
+npm run pirx -- init my-agent-tests      # or: pirx init, in an empty directory
+cd my-agent-tests && pirx test --agent agents/agent.mjs
+```
+
+`init` writes a `pirx.yaml`, a house base profile with two clients (`acme`, and a stricter
+`globex`), two scenarios and a dependency-free starter agent that reads the `PIRX_*` variables.
+It passes as generated. It never overwrites existing files unless you pass `--force`.
+
 ### The agency example: 4 clients × 12 tasks
 
 ```sh
@@ -250,6 +261,20 @@ means nothing may change. Values can reference the initial state: `$case.caseId`
 `$order.status`, `$order.refundedMinor`, and `$refund.*` for the refund the case should produce
 (`amountMinor`, `type`, `effectKind`, `orderStatusAfter`, `orderRefundedMinorAfter`)
 (`$$` escapes a literal `$`). Reports list every change and which expectation claimed it.
+
+You don't have to write these by hand. `pirx record` runs one scenario and prints a draft
+`changes:` block per client from what really changed:
+
+```sh
+pirx record --agent ./agent.ts --scenario needs-approval [--client globex] [--out draft.yaml]
+```
+
+Values become `$refs` where one fits. Service-generated ids, timestamps and free text are left out
+and listed in a comment. Each draft is checked against the run it came from. A draft describes
+what *this agent did*, not what it should do: read it, then paste it under the client's
+`expectations`. Record never edits a scenario, never overwrites a file and never writes a verdict
+(`terminalStatus`, `assertionSet`, `decidedBy` stay yours). When the run also failed other checks,
+the draft's header says so.
 The policy decision log, the per-command journal and id counters are not diffed; `decidedBy` and `blockedAttempts` cover them.
 
 ## Connecting an agent

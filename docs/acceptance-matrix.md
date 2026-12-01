@@ -98,3 +98,12 @@ tests go through `runMatrix` / the CLI with real agent subprocesses.
 | R01 | A pre-rename `world.yaml` with `world-*` schema ids loads with the same rules | ✅ | `rename.test` |
 | R02 | `pirx.yaml` is the default config and wins over `world.yaml`; the CLI finds it without `--config` | ✅ | `rename.test` |
 | R03 | An agent that reads only the old `WORLD_*` variables still runs and passes | ✅ | `rename.test` |
+
+## init and record
+
+| ID | Check | Status | Where |
+| --- | --- | --- | --- |
+| I01 | `pirx init` makes a project that validates and passes as generated; never overwrites without `--force` | ✅ | `init-record.test` |
+| I02 | `record` drafts claim exactly the observed changes on all 48 agency cells, with refs and no generated ids or timestamps | ✅ | `init-record.test` |
+| I03 | A recorded draft pasted into its scenario passes; `record` never edits the project or writes verdicts; `--out` never overwrites | ✅ | `init-record.test` |
+| I04 | A draft from a wrong agent warns that the run failed other checks | ✅ | `init-record.test` |
