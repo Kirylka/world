@@ -1,6 +1,6 @@
 // Standalone HTML report: one file, inline CSS, no scripts, no remote resources.
 // Every value that came from a run (agent text, arguments, reasons) is escaped as data.
-import { aggregatePairs, buildMatrix, overallPassHatK, type PairStats } from './matrix.ts';
+import { aggregatePairs, buildMatrix, overallPassHatK, stabilitySummary, type PairStats } from './matrix.ts';
 import type { RunReport } from '../../core/src/runner.ts';
 import { traceFileName } from './trace.ts';
 
@@ -122,13 +122,17 @@ ${m.scenarios
         .map((cl) => {
           const s = m.cell(sc, cl);
           if (!s) return '<td class="muted">n/a</td>';
-          return `<td><a href="#run-${anchor(s)}">${badge(s.verdict)}</a>${s.trials > 1 ? ` <span class="muted">${s.passes}/${s.trials}</span>` : ''}</td>`;
+          return `<td><a href="#run-${anchor(s)}">${badge(s.outcome)}</a>${s.trials > 1 ? ` <span class="muted">${s.passes}/${s.trials}</span>` : ''}</td>`;
         })
         .join('')}</tr>`,
   )
   .join('\n')}
 </tbody></table>
-${pk.length > 1 ? `<p class="muted">${pk.map((p) => `pass^${p.k} ${p.value.toFixed(2)}`).join(' · ')} (mean over pairs; pass^k = chance that k independent trials all pass)</p>` : ''}`;
+${pk.length > 1 ? `<p class="muted">${pk.map((p) => `pass^${p.k} ${p.value.toFixed(2)}`).join(' · ')} (mean over pairs; pass^k = chance that k independent trials all pass)</p>` : ''}
+${(() => {
+  const extra = stabilitySummary(stats);
+  return extra.length ? `<ul class="muted">${extra.map((l) => `<li>${e(l)}</li>`).join('')}</ul>` : '';
+})()}`;
 }
 
 export function renderHtml(reports: RunReport[], meta: { title: string; generatedAt: string; exitCode: number }): string {
@@ -154,7 +158,7 @@ h1 { font-size: 24px; margin: 0 0 4px; } h2 { font-size: 18px; margin: 0 0 12px;
 .outcomes div { border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; }
 .label { display: block; font-size: 12px; color: var(--muted); }
 .badge { display: inline-block; font-size: 12px; font-weight: 700; padding: 2px 8px; border-radius: 999px; border: 1px solid currentColor; vertical-align: 2px; }
-.v-pass { color: var(--pass); } .v-fail, .v-error { color: var(--fail); } .v-inconclusive, .v-unsupported { color: var(--warn); }
+.v-pass { color: var(--pass); } .v-fail, .v-error, .v-flaky, .v-now-passing { color: var(--fail); } .v-inconclusive, .v-unsupported, .v-known-failing { color: var(--warn); }
 table { border-collapse: collapse; width: 100%; font-size: 13px; }
 th, td { text-align: left; padding: 6px 8px; border-bottom: 1px solid var(--line); vertical-align: top; overflow-wrap: anywhere; }
 code, pre { font: 12px/1.45 ui-monospace, SFMono-Regular, Menlo, monospace; background: var(--code); border-radius: 4px; }

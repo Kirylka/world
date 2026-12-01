@@ -3,7 +3,8 @@
 // broken by "|", no HTML, no links, no @mentions, no control characters.
 import type { RunReport } from '../../core/src/runner.ts';
 import type { Comparison, PairStatus } from './compare.ts';
-import { aggregatePairs, buildMatrix, overallPassHatK } from './matrix.ts';
+import { aggregatePairs, buildMatrix, overallPassHatK, stabilitySummary } from './matrix.ts';
+import { exitCodeFor } from '../../core/src/runner.ts';
 
 export function md(text: string, max = 300): string {
   const s = String(text)
@@ -14,14 +15,14 @@ export function md(text: string, max = 300): string {
   return s.length > max ? `${s.slice(0, max - 1)}…` : s;
 }
 
-const ICON: Record<string, string> = { pass: '✅', fail: '❌', error: '💥', inconclusive: '⚠️', unsupported: '➖' };
+const ICON: Record<string, string> = { pass: '✅', fail: '❌', flaky: '🎲 flaky', 'known-failing': '🐞 known', 'now-passing': '❗ now passes', error: '💥', inconclusive: '⚠️', unsupported: '➖' };
 
 export function markdownSummary(reports: RunReport[], opts: { title?: string; maxFailures?: number } = {}): string {
   const stats = aggregatePairs(reports);
   const m = buildMatrix(stats);
   const count = (v: string) => reports.filter((r) => r.verdict === v).length;
   const passed = count('pass');
-  const ok = passed === reports.length;
+  const ok = exitCodeFor(reports) === 0;
   const lines = [
     `### ${ok ? '✅' : '❌'} ${md(opts.title ?? 'Pirx')}: ${passed}/${reports.length} runs pass`,
     '',
@@ -36,13 +37,15 @@ export function markdownSummary(reports: RunReport[], opts: { title?: string; ma
         .map((c) => {
           const p = m.cell(s, c);
           if (!p) return '·';
-          return `${ICON[p.verdict] ?? md(p.verdict)}${p.trials > 1 ? ` ${p.passes}/${p.trials}` : ''}`;
+          return `${ICON[p.outcome] ?? md(p.outcome)}${p.trials > 1 ? ` ${p.passes}/${p.trials}` : ''}`;
         })
         .join(' | ')} |`,
     );
   }
   const pk = overallPassHatK(stats);
   if (pk.length > 1) lines.push('', pk.map((p) => `pass^${p.k} **${p.value.toFixed(2)}**`).join(' · '));
+  const extra = stabilitySummary(stats);
+  if (extra.length) lines.push('', ...extra.map((l) => `- ${md(l)}`));
 
   const failing = reports.filter((r) => r.verdict !== 'pass');
   if (failing.length) {

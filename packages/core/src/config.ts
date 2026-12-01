@@ -21,13 +21,30 @@ export interface WorldConfig {
   template: 'support-refunds';
   backend: { kind: 'emulate' };
   policy: { mode: 'enforce' };
-  execution: { isolation: 'trusted-local'; timeoutMs: number; drainTimeoutMs: number; maxToolCalls: number; maxConcurrentRuns: 1; modelMode: 'scripted' | 'live'; passEnv: string[]; trials: number };
+  execution: { isolation: 'trusted-local'; timeoutMs: number; drainTimeoutMs: number; maxToolCalls: number; maxConcurrentRuns: 1; modelMode: 'scripted' | 'live'; passEnv: string[]; trials: number; infraRetries: number };
   /** redact: field names whose values never appear in any report (matched case-insensitively, at any depth). */
   report: { directory: string; formats: Array<'json' | 'html'>; redact: string[] };
   clients: ClientProfile[];
   scenarios: Scenario[];
+  /** Cells that are known to fail, each with an owner and an expiry date. */
+  knownFailing: KnownFailing[];
   /** sha256 of every config file that shaped this run, by path relative to pirx.yaml. */
   hashes: Record<string, string>;
+}
+
+/**
+ * A client x scenario cell that is known to fail (a bug someone owns). While the entry is
+ * current, its failures don't fail the build; once the cell passes, the build fails until the
+ * entry is removed, and after `expires` the entry stops counting.
+ */
+export interface KnownFailing {
+  client: string;
+  scenario: string;
+  owner: string;
+  /** YYYY-MM-DD, inclusive. */
+  expires: string;
+  reason: string;
+  link?: string;
 }
 
 export interface ClientProfile {
@@ -180,7 +197,7 @@ export function loadConfig(path: string): WorldConfig {
   const root = dirname(file);
   const hashes: Record<string, string> = {};
   const w = obj(readYaml(file, hashes, root), 'pirx.yaml');
-  only(w, ['schemaVersion', 'name', 'template', 'backend', 'policy', 'clients', 'scenarios', 'execution', 'report'], 'pirx.yaml');
+  only(w, ['schemaVersion', 'name', 'template', 'backend', 'policy', 'clients', 'scenarios', 'execution', 'report', 'knownFailing'], 'pirx.yaml');
   version(w, 'pirx/v0alpha1', 'pirx.yaml');
 
   const backend = obj(w.backend, 'pirx.yaml.backend');
@@ -188,7 +205,7 @@ export function loadConfig(path: string): WorldConfig {
   const policy = obj(w.policy ?? { mode: 'enforce' }, 'pirx.yaml.policy');
   only(policy, ['mode'], 'pirx.yaml.policy');
   const ex = obj(w.execution ?? {}, 'pirx.yaml.execution');
-  only(ex, ['isolation', 'timeoutMs', 'drainTimeoutMs', 'maxToolCalls', 'maxConcurrentRuns', 'modelMode', 'passEnv', 'trials'], 'pirx.yaml.execution');
+  only(ex, ['isolation', 'timeoutMs', 'drainTimeoutMs', 'maxToolCalls', 'maxConcurrentRuns', 'modelMode', 'passEnv', 'trials', 'infraRetries'], 'pirx.yaml.execution');
   const rep = obj(w.report ?? {}, 'pirx.yaml.report');
   only(rep, ['directory', 'formats', 'redact'], 'pirx.yaml.report');
 
@@ -217,6 +234,7 @@ export function loadConfig(path: string): WorldConfig {
   const scenarios = scenarioFiles.map((f) => loadScenario(f, hashes, root, ids));
   if (clients.length === 0) throw new ConfigError('pirx.yaml.clients: at least one client is required');
   if (scenarios.length === 0) throw new ConfigError('pirx.yaml.scenarios: at least one scenario is required');
+  const knownFailing = loadKnownFailing(w.knownFailing, clients, scenarios);
 
   return {
     file,
@@ -234,12 +252,45 @@ export function loadConfig(path: string): WorldConfig {
       passEnv: passEnv as string[],
       // Repetitions of each client x scenario pair; > 1 is for live models (pass^k).
       trials: ex.trials === undefined ? 1 : int(ex, 'trials', 'pirx.yaml.execution', 1, 100),
+      // Reruns of a trial that ended in an infrastructure error or was inconclusive. Failures are never retried.
+      infraRetries: ex.infraRetries === undefined ? 2 : int(ex, 'infraRetries', 'pirx.yaml.execution', 0, 10),
     },
     report: { directory: resolve(root, typeof rep.directory === 'string' ? rep.directory : './.pirx/runs'), formats: [...new Set(['json', ...formats])] as Array<'json' | 'html'>, redact: redact as string[] },
     clients,
     scenarios,
+    knownFailing,
     hashes,
   };
+}
+
+function loadKnownFailing(v: unknown, clients: ClientProfile[], scenarios: Scenario[]): KnownFailing[] {
+  if (v === undefined) return [];
+  if (!Array.isArray(v)) throw new ConfigError('pirx.yaml.knownFailing: expected a list');
+  const seen = new Set<string>();
+  return v.map((item, i) => {
+    const w = `pirx.yaml.knownFailing[${i}]`;
+    const o = obj(item, w);
+    only(o, ['client', 'scenario', 'owner', 'expires', 'reason', 'link'], w);
+    const client = str(o, 'client', w);
+    const scenario = str(o, 'scenario', w);
+    if (!clients.some((c) => c.id === client)) throw new ConfigError(`${w}.client: no client "${client}"`);
+    const sc = scenarios.find((s) => s.id === scenario);
+    if (!sc) throw new ConfigError(`${w}.scenario: no scenario "${scenario}"`);
+    if (!sc.expectations[client]) throw new ConfigError(`${w}: scenario "${scenario}" has no expectation for client "${client}"`);
+    const key = `${client}/${scenario}`;
+    if (seen.has(key)) throw new ConfigError(`${w}: ${key} is listed twice`);
+    seen.add(key);
+    const owner = str(o, 'owner', w, /^[^\n]{1,128}$/);
+    if (!owner.trim()) throw new ConfigError(`${w}.owner: someone must own a known failure`);
+    // YAML may parse an unquoted date as a Date; accept both.
+    const raw = o.expires instanceof Date ? o.expires.toISOString().slice(0, 10) : o.expires;
+    if (typeof raw !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(raw) || Number.isNaN(Date.parse(`${raw}T00:00:00Z`))) {
+      throw new ConfigError(`${w}.expires: expected a date YYYY-MM-DD (known failures must expire)`);
+    }
+    const reason = str(o, 'reason', w, /^[^\n]{1,500}$/);
+    const link = o.link === undefined ? undefined : str(o, 'link', w, /^https?:\/\/\S{1,500}$/);
+    return { client, scenario, owner, expires: raw, reason, ...(link ? { link } : {}) };
+  });
 }
 
 function listOf(v: unknown, where: string): string[] {

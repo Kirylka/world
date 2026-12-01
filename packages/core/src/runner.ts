@@ -8,6 +8,7 @@ import { dirname, resolve } from 'node:path';
 import { createWorld } from './world.ts';
 import { runAgent } from './agent-adapter.ts';
 import { assertionSets, caseEscalated, observedOutcome, type AssertionResult } from './assertions.ts';
+import { exitCodeForCells, type KnownFailingMark } from './stability.ts';
 import { checkDiff, describeDiffProblems, diffSnapshots, resolveSpec, type DiffResult, type Scalar } from './state-diff.ts';
 import { DEFAULT_CHANGES, diffRefs, snapshotEntities } from '../../../templates/support-refunds/entities.ts';
 import { sha256, ConfigError, type ClientProfile, type Scenario, type WorldConfig } from './config.ts';
@@ -36,6 +37,10 @@ export interface RunReport {
   policy: { hash: string; rules: unknown[]; profileHash?: string; extends?: string[]; ruleOrigins?: Record<string, string> };
   /** Which repetition of this client x scenario pair this is (pass^k for live models). */
   trial?: { index: number; of: number };
+  /** Earlier attempts of this trial that ended in an infrastructure error or were inconclusive, and were rerun. */
+  infraRetries?: Array<{ runId: string; verdict: Verdict; reason: string }>;
+  /** Set when a knownFailing entry in pirx.yaml covers this client x scenario cell. */
+  knownFailing?: KnownFailingMark;
   trigger: Scenario['trigger'];
   expected: { terminalStatus: string; assertionSet: string; requiredFaults: string[] };
   agentOutcome: string;
@@ -97,8 +102,14 @@ function gitCommit(dir: string): string | null {
   }
 }
 
-export async function runMatrix(config: WorldConfig, agentPath: string, options: { trials?: number } = {}): Promise<RunReport[]> {
+export async function runMatrix(
+  config: WorldConfig,
+  agentPath: string,
+  options: { trials?: number; infraRetries?: number; /** YYYY-MM-DD for knownFailing expiry; defaults to today (UTC). */ today?: string } = {},
+): Promise<RunReport[]> {
   const trials = options.trials ?? config.execution.trials;
+  const retries = options.infraRetries ?? config.execution.infraRetries ?? 0;
+  const today = options.today ?? new Date().toISOString().slice(0, 10);
   if (!Number.isInteger(trials) || trials < 1 || trials > 100) throw new ConfigError('trials must be an integer from 1 to 100');
   const shared = {
     agentHash: sha256(readFileSync(agentPath)),
@@ -116,11 +127,32 @@ export async function runMatrix(config: WorldConfig, agentPath: string, options:
     for (const client of config.clients) {
       const expectation = scenario.expectations[client.id];
       if (!expectation) continue; // scenario does not apply to this client
+      const entry = (config.knownFailing ?? []).find((k) => k.client === client.id && k.scenario === scenario.id);
+      const known: KnownFailingMark | undefined = entry && { owner: entry.owner, expires: entry.expires, reason: entry.reason, ...(entry.link ? { link: entry.link } : {}), expired: today > entry.expires };
       // Each trial is a fresh World: trials never see each other's state (pass^k needs independence).
-      for (let t = 1; t <= trials; t++) reports.push(redactReport(await runOne(config, client, scenario, agentPath, shared, t, trials), redaction));
+      for (let t = 1; t <= trials; t++) {
+        // Only infrastructure trouble is retried. A failure is a result: retrying it until it
+        // passes would hide the flakiness a client sees in production.
+        const r = await withInfraRetries(() => runOne(config, client, scenario, agentPath, shared, t, trials), retries);
+        reports.push(redactReport({ ...r, ...(known ? { knownFailing: known } : {}) }, redaction));
+      }
     }
   }
   return reports;
+}
+
+/**
+ * Reruns a trial that ended in an infrastructure error or was inconclusive, up to `retries`
+ * times, and records the discarded attempts. Any other verdict, a failure above all, is final.
+ */
+export async function withInfraRetries(run: () => Promise<RunReport>, retries: number): Promise<RunReport> {
+  const discarded: NonNullable<RunReport['infraRetries']> = [];
+  let r = await run();
+  while ((r.verdict === 'error' || r.verdict === 'inconclusive') && discarded.length < retries) {
+    discarded.push({ runId: r.runId, verdict: r.verdict, reason: r.reasons[0] ?? r.verdict });
+    r = await run();
+  }
+  return discarded.length ? { ...r, infraRetries: discarded } : r;
 }
 
 async function runOne(
@@ -396,11 +428,7 @@ function empty() {
 }
 
 /** brief §17: fail -> error -> inconclusive -> unsupported -> pass. */
-export function exitCodeFor(reports: Pick<RunReport, 'verdict'>[]): number {
-  const v = new Set(reports.map((r) => r.verdict));
-  if (v.has('fail')) return 1;
-  if (v.has('error') || reports.length === 0) return 2;
-  if (v.has('inconclusive')) return 3;
-  if (v.has('unsupported')) return 4;
-  return 0;
+/** Exit code for a batch, per client x scenario cell (flaky cells and known failures included). */
+export function exitCodeFor(reports: Pick<RunReport, 'verdict' | 'clientId' | 'scenarioId' | 'knownFailing'>[]): number {
+  return exitCodeForCells(reports);
 }

@@ -21,7 +21,7 @@ import { formatCoverage, ruleCoverage } from '../../report/src/coverage.ts';
 import { formatDraft, recordRun } from '../../core/src/record.ts';
 
 const USAGE = `Usage:
-  pirx test --config <pirx.yaml> --agent <agent file or executable> [--trials <n>] [--out <dir>] [--json]
+  pirx test --config <pirx.yaml> --agent <agent file or executable> [--trials <n>] [--infra-retries <n>] [--out <dir>] [--json]
   pirx init [dir] [--force]                                     starts a project: config, two clients, two scenarios, an agent
   pirx validate --config <pirx.yaml>
   pirx record --agent <agent> --scenario <id> [--client <id>] [--config <pirx.yaml>] [--out <file>]
@@ -65,6 +65,7 @@ async function main(argv: string[]): Promise<number> {
       junit: { type: 'string' },
       force: { type: 'boolean', default: false },
       'min-score': { type: 'string' },
+      'infra-retries': { type: 'string' },
     },
     allowPositionals: command === 'report' || command === 'policy' || command === 'trace' || command === 'init' || command === 'coverage',
     strict: true,
@@ -212,7 +213,9 @@ async function main(argv: string[]): Promise<number> {
 
   const trials = values.trials === undefined ? undefined : Number(values.trials);
   if (trials !== undefined && !(Number.isInteger(trials) && trials >= 1 && trials <= 100)) throw new ConfigError('--trials must be an integer from 1 to 100');
-  const reports = await runMatrix(config, agent, trials === undefined ? {} : { trials });
+  const infraRetries = values['infra-retries'] === undefined ? undefined : Number(values['infra-retries']);
+  if (infraRetries !== undefined && !(Number.isInteger(infraRetries) && infraRetries >= 0 && infraRetries <= 10)) throw new ConfigError('--infra-retries must be an integer from 0 to 10');
+  const reports = await runMatrix(config, agent, { ...(trials === undefined ? {} : { trials }), ...(infraRetries === undefined ? {} : { infraRetries }) });
   const exitCode = exitCodeFor(reports);
   const written = writeReports(values.out ? resolve(values.out) : config.report.directory, reports, exitCode, values.html ? [...config.report.formats, 'html'] : config.report.formats);
 
