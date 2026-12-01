@@ -21,6 +21,28 @@ jobs:
       - run: npm run typecheck
       - run: npm test
 
+  # examples/vitest-evals: vitest-evals judges the reply, Pirx checks the World, in one Vitest run.
+  # Offline: the deterministic rubric runs; the LLM judge only joins when ANTHROPIC_API_KEY is set.
+  vitest-evals-example:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: examples/vitest-evals
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            examples/vitest-evals/package-lock.json
+      - run: npm ci --no-audit --no-fund
+        working-directory: .
+      - run: npm ci --no-audit --no-fund
+      - run: npm run typecheck
+      - run: npm run eval
+
   # The repository's own action on the agency demo: what a Pirx user's workflow looks like.
   agency-demo:
     runs-on: ubuntu-latest

@@ -1,0 +1,17 @@
+{
+  "name": "pirx-example-vitest-evals",
+  "private": true,
+  "type": "module",
+  "description": "Pirx and vitest-evals in one Vitest suite: judges score the reply, Pirx checks the World.",
+  "scripts": {
+    "eval": "vitest run",
+    "typecheck": "tsc -p tsconfig.json"
+  },
+  "devDependencies": {
+    "@anthropic-ai/sdk": "1.10.0",
+    "@types/node": "24.10.1",
+    "typescript": "5.9.3",
+    "vitest": "5.1.2",
+    "vitest-evals": "0.18.1"
+  }
+}
