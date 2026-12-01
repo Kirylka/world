@@ -64,6 +64,7 @@ export function buildPaidOrderFixture(input: PaidOrderFixtureInput): SupportRefu
     operations: {},
     effects: [],
     decisions: [],
+    journal: [],
     ledger: { budgetMinor: budgetFromRules(input.policy.rules), spentMinor: 0, reservedMinor: 0 },
     counters: { operation: 0, effect: 0, decision: 0, note: 0 },
   };

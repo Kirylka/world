@@ -13,6 +13,8 @@ import type {
 import { TOOL_NAMES } from './contract.ts';
 import { decideRefund, refundableMinor } from './policy.ts';
 import { assertFixtureConsistent } from './fixtures.ts';
+import { snapshotEntities } from './entities.ts';
+import { diffSnapshots } from '../../packages/core/src/state-diff.ts';
 
 /**
  * support-refunds as an Emulate custom emulator.
@@ -76,7 +78,32 @@ function args(raw: Record<string, unknown>, spec: Record<string, ArgKind>, optio
   return raw;
 }
 
+/**
+ * Runs one command and journals it: which decisions it recorded and exactly what it changed.
+ * Synchronous, so the before/after snapshots bracket this command and nothing else.
+ */
 export function executeCommand(state: SupportRefundsState, req: CommandRequest): CommandResponse {
+  const before = structuredClone(snapshotEntities(state));
+  const decisionsBefore = state.decisions.length;
+  const response = runCommand(state, req);
+  if (!state.journal) return response;
+  if (!response.ok && response.reason === 'WORLD_MISMATCH') return response; // not this World's command
+  const seq = state.journal.length + 1;
+  state.journal.push({
+    seq,
+    tool: String(req?.tool),
+    caseId: String(req?.context?.caseId ?? ''),
+    ok: response.ok,
+    httpStatus: response.ok ? 200 : response.status,
+    ...(response.ok ? {} : { reason: response.reason }),
+    decisionSeqs: state.decisions.slice(decisionsBefore).map((d) => d.seq),
+    // JSON round-trip: Emulate state must be JSON-compatible (no undefined from/to).
+    changes: JSON.parse(JSON.stringify(diffSnapshots(before, snapshotEntities(state)))),
+  });
+  return { ...response, journalSeq: seq };
+}
+
+function runCommand(state: SupportRefundsState, req: CommandRequest): CommandResponse {
   const ctx = req?.context as TrustedContext | undefined;
   if (!ctx || ctx.runId !== state.world.runId || ctx.generation !== state.world.generation || ctx.tenantId !== state.tenantId) {
     return fail(409, 'WORLD_MISMATCH', 'Session does not belong to this World');

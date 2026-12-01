@@ -13,7 +13,7 @@ export interface World {
   openCase(caseId: string, authorizedOrderId: string, principalId?: string): string;
   /** Control plane. */
   admin: WorldAdmin<SupportRefundsState> & {
-    gateway: Pick<Gateway, 'attempts' | 'faults'>;
+    gateway: Pick<Gateway, 'attempts' | 'faults' | 'elapsedMs'>;
     /** Refuse new tool calls and wait (bounded) for accepted ones; the backend stays readable. */
     stopAgentPlane(drainTimeoutMs?: number): Promise<{ drained: boolean }>;
   };
@@ -35,6 +35,8 @@ export async function createWorld(input: Omit<PaidOrderFixtureInput, 'generation
       command: (context, tool, args) => backend.command({ context, tool: tool as CommandRequest['tool'], arguments: args }),
       committedNewEffect: (r) => r.ok && (r.result as { status?: string; recovered?: boolean }).status === 'succeeded' && !(r.result as { recovered?: boolean }).recovered,
       httpStatus: (r) => (r.ok ? 200 : r.status),
+      journalSeq: (r) => r.journalSeq,
+      publicBody: ({ journalSeq: _j, ...visible }) => visible,
     });
   } catch (error) {
     await backend.admin.close();
@@ -74,7 +76,7 @@ export async function createWorld(input: Omit<PaidOrderFixtureInput, 'generation
         return closing;
       },
       stopAgentPlane: (drainTimeoutMs) => gateway.close(drainTimeoutMs),
-      gateway: { attempts: () => gateway.attempts(), faults: () => gateway.faults() },
+      gateway: { attempts: () => gateway.attempts(), faults: () => gateway.faults(), elapsedMs: () => gateway.elapsedMs() },
     },
   };
 }

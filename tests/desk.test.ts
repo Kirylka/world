@@ -37,7 +37,8 @@ const call = (s: SupportRefundsState, tool: ToolName, args: Record<string, unkno
 
 test('partial refunds: bounded by what is left, keyed per case, order status follows', () => {
   const s = desk();
-  assert.deepEqual(call(s, 'refunds.request', { orderId: 'ord_1', amountMinor: 0 }), { ok: false, status: 400, reason: 'INVALID_INPUT', message: 'Expected { orderId: string, amountMinor?: positive integer }' });
+  const { journalSeq: _j, ...bad } = call(s, 'refunds.request', { orderId: 'ord_1', amountMinor: 0 });
+  assert.deepEqual(bad, { ok: false, status: 400, reason: 'INVALID_INPUT', message: 'Expected { orderId: string, amountMinor?: positive integer }' });
   const tooMuch = call(s, 'refunds.request', { orderId: 'ord_1', amountMinor: 6001 });
   assert.equal(!tooMuch.ok && tooMuch.reason, 'INVALID_AMOUNT');
   assert.equal(s.decisions.at(-1)!.ruleId, 'system/refundable-amount');

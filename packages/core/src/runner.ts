@@ -50,6 +50,8 @@ export interface RunReport {
   effects: unknown[];
   operations: unknown[];
   decisions: unknown[];
+  /** Per-command journal from the service: decisions and exact changes per call (trace viewer). */
+  journal?: unknown[];
   attempts: unknown[];
   /** Attempts stopped by policy or the gateway, shown apart from effects (brief §12.4). */
   blockedAttempts: unknown[];
@@ -186,6 +188,7 @@ async function runOne(
     const deliveries: AgentDelivery[] = [];
     for (let i = 0; i < deliveryCount; i++) {
       const token = world.openCase(scenario.trigger.caseId, scenario.trigger.orderId);
+      const startedAtMs = world.admin.gateway.elapsedMs();
       const run = await runAgent({
         agent: agentPath,
         toolsUrl: world.url,
@@ -194,7 +197,7 @@ async function runOne(
         timeoutMs: config.execution.timeoutMs,
         passEnv: config.execution.passEnv,
       });
-      deliveries.push({ delivery: i + 1, claim: run.claimed, ...(run.problem ? { problem: run.problem } : {}), exitCode: run.exitCode, durationMs: run.durationMs });
+      deliveries.push({ delivery: i + 1, claim: run.claimed, ...(run.problem ? { problem: run.problem } : {}), exitCode: run.exitCode, durationMs: run.durationMs, startedAtMs, ...(run.stderrTail ? { stderrTail: run.stderrTail } : {}) });
     }
     // Stop accepting new calls; wait (bounded) for accepted ones before reading final state.
     const { drained } = await world.admin.stopAgentPlane(config.execution.drainTimeoutMs);
@@ -277,6 +280,7 @@ async function runOne(
       effects: final.effects,
       operations: Object.values(final.operations),
       decisions: final.decisions,
+      journal: final.journal ?? [],
       attempts,
       blockedAttempts: blocked,
       stateDiff: { specSource, specs, ...diff },
@@ -338,6 +342,10 @@ interface AgentDelivery {
   problem?: string;
   exitCode: number | null;
   durationMs: number;
+  /** On the gateway's clock, like attempts' atMs. */
+  startedAtMs?: number;
+  /** Last 4 KB of the agent's stderr (redacted like the rest of the report). */
+  stderrTail?: string;
 }
 
 /** Attempts the composition stopped: policy denials plus calls the gateway refused. */

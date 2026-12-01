@@ -2,6 +2,7 @@
 // Every value that came from a run (agent text, arguments, reasons) is escaped as data.
 import { aggregatePairs, buildMatrix, overallPassHatK, type PairStats } from './matrix.ts';
 import type { RunReport } from '../../core/src/runner.ts';
+import { traceFileName } from './trace.ts';
 
 export function escapeHtml(value: unknown): string {
   const s = typeof value === 'string' ? value : JSON.stringify(value) ?? String(value);
@@ -47,7 +48,7 @@ function run(r: RunReport, i: number): string {
   const decisions = r.decisions as Array<{ seq: number; tool: string; decision: string; reason: string; ruleId?: string | null; operationId?: string; trace?: Array<{ ruleId: string; fired: boolean; effect?: string; observed: unknown }> }>;
   return `
 <section class="run" id="run-${i}">
-  <h2>${badge(r.verdict)} ${e(r.clientId)} / ${e(r.scenarioId)} <span class="muted">${e(r.runId)}</span></h2>
+  <h2>${badge(r.verdict)} ${e(r.clientId)} / ${e(r.scenarioId)} <span class="muted">${e(r.runId)}</span> <a class="muted" href="${e(traceFileName(r))}">open trace →</a></h2>
   <div class="outcomes">
     <div><span class="label">Agent said</span><strong>${e(r.agentOutcome)}</strong></div>
     <div><span class="label">World shows</span><strong>${e(r.observedOutcome)}</strong></div>

@@ -58,6 +58,21 @@ Exit codes: `0` all pass, `1` failures found, `2` config or infrastructure error
 `3` inconclusive, `4` unsupported. Reports (JSON per run, `summary.json`, and a standalone
 `report.html` with no scripts) go to `.world/runs/` next to `world.yaml`.
 
+### Why did it fail? The trace
+
+Every run also gets `trace.<client>.<scenario>.<run>.html` next to the report (linked from each
+run in `report.html`). It is one timeline on the gateway's clock: the ticket the agent got, then
+each tool call with its arguments, any injected fault, the rule decision (with every rule's facts
+in a fold-out table), exactly which entities that call changed, and what the agent received, then
+the agent's final claim and stderr. Below it: the failed checks and the run's whole state diff,
+each change tagged expected or unexpected. It is a single offline file with no scripts.
+
+```sh
+npm run world -- trace .world/runs/<batch> [--client northwind] [--scenario se-friends-order]
+```
+
+re-renders traces for a saved batch and prints their paths, failing runs first.
+
 ### Before a release: compare against the current version
 
 ```sh
@@ -228,7 +243,7 @@ means nothing may change. Values can reference the initial state: `$case.caseId`
 `$order.status`, `$order.refundedMinor`, and `$refund.*` for the refund the case should produce
 (`amountMinor`, `type`, `effectKind`, `orderStatusAfter`, `orderRefundedMinorAfter`)
 (`$$` escapes a literal `$`). Reports list every change and which expectation claimed it.
-The policy decision log and id counters are not diffed; `decidedBy` and `blockedAttempts` cover them.
+The policy decision log, the per-command journal and id counters are not diffed; `decidedBy` and `blockedAttempts` cover them.
 
 ## Connecting an agent
 
@@ -268,7 +283,8 @@ the verdict comes from World state.
   [docs/acceptance-matrix.md](docs/acceptance-matrix.md) maps them to T01–T18.
   `tests/rules.test.ts` covers the rules engine and `world policy`; `tests/state-diff.test.ts` the state-diff contract;
   `tests/matrix.test.ts` inheritance, the matrix, rule-aware compare and pass^k;
-  `tests/desk.test.ts` the support desk contract and the 4-client agency example.
+  `tests/desk.test.ts` the support desk contract and the 4-client agency example;
+  `tests/trace.test.ts` the command journal and trace files; `tests/ci.test.ts` the CI integrations.
 - `spikes/stage-a/demo.ts`: one scripted agent against the `alpha` and `beta` clients,
   with the first refund response lost after commit.
 
