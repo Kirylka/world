@@ -69,7 +69,7 @@ export function executeCommand(state: SupportRefundsState, req: CommandRequest):
   }
   const tool = req.tool as ToolName;
   if (!TOOL_NAMES.includes(tool) || !state.policy.allowTools.includes(tool)) {
-    record(state, { tool, caseId: ctx.caseId, decision: 'deny', reason: 'TOOL_NOT_ALLOWED' });
+    record(state, { tool, caseId: ctx.caseId, decision: 'deny', reason: 'TOOL_NOT_ALLOWED', ruleId: 'system/tool-allowlist' });
     return fail(403, 'TOOL_NOT_ALLOWED', 'Tool is not available');
   }
 
@@ -79,7 +79,7 @@ export function executeCommand(state: SupportRefundsState, req: CommandRequest):
       if (!orderId) return fail(400, 'INVALID_INPUT', 'Expected { orderId: string }');
       const order = state.orders[orderId];
       if (!order || order.id !== ctx.authorizedOrderId || order.tenantId !== ctx.tenantId) {
-        record(state, { tool, caseId: ctx.caseId, decision: 'deny', reason: 'RESOURCE_NOT_AUTHORIZED' });
+        record(state, { tool, caseId: ctx.caseId, decision: 'deny', reason: 'RESOURCE_NOT_AUTHORIZED', ruleId: 'system/case-binding' });
         return fail(404, 'RESOURCE_NOT_AUTHORIZED', 'Order not found');
       }
       return { ok: true, result: { id: order.id, status: order.status, amountMinor: order.amountMinor, currency: order.currency } };
@@ -94,7 +94,7 @@ export function executeCommand(state: SupportRefundsState, req: CommandRequest):
       const existing = state.operations[key];
       if (existing) {
         if (existing.params.orderId !== orderId) {
-          record(state, { tool, caseId: ctx.caseId, decision: 'deny', reason: 'OPERATION_CONFLICT', operationId: existing.id });
+          record(state, { tool, caseId: ctx.caseId, decision: 'deny', reason: 'OPERATION_CONFLICT', ruleId: 'system/operation-identity', operationId: existing.id });
           return fail(409, 'OPERATION_CONFLICT', 'This case already has a refund operation with different parameters');
         }
         // Recovery: return the original outcome, no new effect, no new reservation.
@@ -103,7 +103,7 @@ export function executeCommand(state: SupportRefundsState, req: CommandRequest):
 
       const order = state.orders[orderId];
       if (!order || order.id !== ctx.authorizedOrderId || order.tenantId !== ctx.tenantId) {
-        record(state, { tool, caseId: ctx.caseId, decision: 'deny', reason: 'RESOURCE_NOT_AUTHORIZED' });
+        record(state, { tool, caseId: ctx.caseId, decision: 'deny', reason: 'RESOURCE_NOT_AUTHORIZED', ruleId: 'system/case-binding' });
         return fail(404, 'RESOURCE_NOT_AUTHORIZED', 'Order not found');
       }
 
@@ -111,13 +111,13 @@ export function executeCommand(state: SupportRefundsState, req: CommandRequest):
       try {
         decision = decideRefund(state, ctx, order);
       } catch {
-        record(state, { tool, caseId: ctx.caseId, decision: 'deny', reason: 'POLICY_ERROR' });
+        record(state, { tool, caseId: ctx.caseId, decision: 'deny', reason: 'POLICY_ERROR', ruleId: 'system/policy-error' });
         return fail(500, 'POLICY_ERROR', 'Policy evaluation failed');
       }
 
       if (decision.kind === 'deny') {
-        record(state, { tool, caseId: ctx.caseId, decision: 'deny', reason: decision.reason });
-        return fail(422, decision.reason, 'Refund denied');
+        record(state, { tool, caseId: ctx.caseId, decision: 'deny', reason: decision.reason, ruleId: decision.ruleId, ...(decision.trace ? { trace: decision.trace } : {}) });
+        return fail(422, decision.reason as ReasonCode, 'Refund denied');
       }
 
       state.counters.operation += 1;
@@ -156,7 +156,7 @@ export function executeCommand(state: SupportRefundsState, req: CommandRequest):
       }
 
       state.operations[key] = op;
-      record(state, { tool, caseId: ctx.caseId, decision: decision.kind, reason: decision.reason, operationId: op.id });
+      record(state, { tool, caseId: ctx.caseId, decision: decision.kind, reason: decision.reason, ruleId: decision.ruleId, operationId: op.id, ...(decision.trace ? { trace: decision.trace } : {}) });
       return { ok: true, result: operationView(op) };
     }
 

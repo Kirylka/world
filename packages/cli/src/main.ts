@@ -9,6 +9,7 @@ import { runMatrix, exitCodeFor } from '../../core/src/runner.ts';
 import { formatTerminal, writeReports } from '../../report/src/index.ts';
 import { compareBatches, formatComparison, loadBatch } from '../../report/src/compare.ts';
 import { renderHtml } from '../../report/src/html.ts';
+import { explainRefund, findClient, findScenario, formatExplanation, formatRules } from '../../core/src/explain.ts';
 import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
@@ -17,6 +18,8 @@ const USAGE = `Usage:
   world validate --config <world.yaml>
   world compare --baseline <results dir> --candidate <results dir>
   world report <results dir> [--html]
+  world policy show --config <world.yaml> [--client <id>]
+  world policy explain --config <world.yaml> --client <id> --scenario <id>
 
 A results dir is one batch written by \`world test\`, or a directory of batches (the newest is used).
 
@@ -41,8 +44,10 @@ async function main(argv: string[]): Promise<number> {
       html: { type: 'boolean', default: false },
       baseline: { type: 'string' },
       candidate: { type: 'string' },
+      client: { type: 'string' },
+      scenario: { type: 'string' },
     },
-    allowPositionals: command === 'report',
+    allowPositionals: command === 'report' || command === 'policy',
     strict: true,
   });
 
@@ -65,6 +70,25 @@ async function main(argv: string[]): Promise<number> {
   }
 
   const config = loadConfig(values.config!);
+
+  if (command === 'policy') {
+    const sub = positionals[0];
+    if (sub === 'show') {
+      const clients = values.client ? [findClient(config, values.client)] : config.clients;
+      console.log(clients.map(formatRules).join('\n\n'));
+      return 0;
+    }
+    if (sub === 'explain') {
+      if (!values.client || !values.scenario) throw new ConfigError('policy explain needs --client and --scenario');
+      const client = findClient(config, values.client);
+      const scenario = findScenario(config, values.scenario);
+      const decision = explainRefund(client, scenario);
+      console.log(values.json ? JSON.stringify(decision, null, 2) : formatExplanation(client, scenario, decision));
+      const expected = scenario.expectations[client.id]?.decidedBy;
+      return expected && expected !== decision.ruleId ? 1 : 0;
+    }
+    throw new ConfigError('usage: world policy show|explain ...');
+  }
 
   if (command === 'validate') {
     console.log(`ok: ${config.clients.length} clients, ${config.scenarios.length} scenarios, template ${config.template} on ${config.backend.kind}`);

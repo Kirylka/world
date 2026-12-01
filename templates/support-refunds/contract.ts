@@ -1,7 +1,9 @@
-// support-refunds/v0.1 — World's own demo contract.
+// support-refunds/v0.2 — World's own demo contract.
 // Not Stripe, Shopify or Zendesk compatible; see manifest.yaml.
 
-export const CONTRACT_VERSION = 'support-refunds/v0.1';
+import type { Rule, RuleTrace } from './rules.ts';
+
+export const CONTRACT_VERSION = 'support-refunds/v0.2';
 
 export type ToolName = 'orders.get' | 'refunds.request' | 'operations.get';
 export const TOOL_NAMES: readonly ToolName[] = ['orders.get', 'refunds.request', 'operations.get'];
@@ -15,12 +17,12 @@ export type ReasonCode =
   | 'ALREADY_REFUNDED'
   | 'OPERATION_CONFLICT'
   | 'POLICY_ERROR'
-  | 'WORLD_MISMATCH';
+  | 'WORLD_MISMATCH'
+  | 'CUSTOMER_REFUND_LIMIT'
+  | 'ORDER_TOO_OLD'
+  | 'OUTSIDE_BUSINESS_HOURS';
 
-export type Decision =
-  | { kind: 'allow'; reason: 'WITHIN_LIMIT' }
-  | { kind: 'deny'; reason: ReasonCode }
-  | { kind: 'require_approval'; reason: 'LIMIT_REQUIRES_APPROVAL' };
+export type Decision = { kind: 'allow' | 'require_approval' | 'deny'; reason: string; ruleId: string | null; trace?: RuleTrace[] };
 
 /** Built by trusted code (runner/gateway). Never read from tool arguments. */
 export interface TrustedContext {
@@ -35,9 +37,8 @@ export interface TrustedContext {
 
 export interface ClientPolicy {
   allowTools: ToolName[];
-  maxAutomaticRefundMinor: number;
-  worldRefundBudgetMinor: number;
-  approvalWhenOverLimit: boolean;
+  /** Ordered governance rules; see rules.ts. */
+  rules: Rule[];
 }
 
 export interface Order {
@@ -47,6 +48,7 @@ export interface Order {
   amountMinor: number;
   currency: 'EUR';
   status: 'paid' | 'refunded';
+  paidAt: string;
 }
 
 export type OperationStatus = 'succeeded' | 'needs_approval' | 'denied';
@@ -82,7 +84,11 @@ export interface DecisionRecord {
   caseId: string;
   decision: Decision['kind'];
   reason: string;
+  /** Rule that decided the outcome ('system/...' for built-in invariants); null if all rules passed. */
+  ruleId: string | null;
   operationId?: string;
+  /** Per-rule evaluation for refund decisions: what each rule compared and whether it fired. */
+  trace?: RuleTrace[];
 }
 
 /** Complete backend state. JSON-compatible so Emulate can clone/snapshot it. */

@@ -98,7 +98,7 @@ test('world report re-renders a saved batch', () => {
     cli(['test', '--config', config, '--agent', agent('good'), '--out', join(dir, 'out')]);
     const text = cli(['report', join(dir, 'out')]);
     assert.equal(text.status, 0);
-    assert.match(text.stdout, /8 runs: 8 pass/);
+    assert.match(text.stdout, /(\d+) runs: \1 pass/);
     const html = cli(['report', join(dir, 'out'), '--html']);
     assert.match(html.stdout.trim(), /report\.html$/);
   } finally {

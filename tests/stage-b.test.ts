@@ -119,8 +119,8 @@ test('config validation rejects unknown fields, wrong versions and dangling refe
 
   writeFileSync(cfg, original);
   const beta = join(dir, 'clients/beta.yaml');
-  writeFileSync(beta, readFileSync(beta, 'utf8').replace('maxAutomaticRefundMinor: 2000', 'maxAutomaticRefundMinor: 20.5'));
-  assert.throws(() => loadConfig(cfg), /maxAutomaticRefundMinor/);
+  writeFileSync(beta, readFileSync(beta, 'utf8').replace('maxMinor: 2000', 'maxMinor: 20.5'));
+  assert.throws(() => loadConfig(cfg), (e: Error) => e instanceof ConfigError && /rules\[1\]\.maxMinor/.test(e.message));
 });
 
 test('reports carry the hashes and versions needed to compare runs', async () => {

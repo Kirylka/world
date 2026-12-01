@@ -29,7 +29,9 @@ export interface RunReport {
   hashes: { config: Record<string, string>; agent: string; template: string; gitCommit: string | null };
   /** Config files this run depends on (keys into hashes.config), so compare can tell what changed. */
   inputs: { world: string; client: string; scenario: string };
-  fixture: { kind: string; seed: number; clock: string };
+  fixture: { kind: string; seed: number; clock: string; params: Scenario['fixtureParams'] };
+  /** The client's effective governance rules and their hash, as evaluated in this run. */
+  policy: { hash: string; rules: unknown[] };
   trigger: Scenario['trigger'];
   expected: { terminalStatus: string; assertionSet: string; requiredFaults: string[] };
   agentOutcome: string;
@@ -55,7 +57,7 @@ export interface RunReport {
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../../..');
 const RUNNER_VERSION = (JSON.parse(readFileSync(resolve(ROOT, 'package.json'), 'utf8')) as { version: string }).version;
-const TEMPLATE_FILES = ['templates/support-refunds/contract.ts', 'templates/support-refunds/policy.ts', 'templates/support-refunds/emulator.ts', 'templates/support-refunds/fixtures.ts'];
+const TEMPLATE_FILES = ['templates/support-refunds/contract.ts', 'templates/support-refunds/rules.ts', 'templates/support-refunds/policy.ts', 'templates/support-refunds/emulator.ts', 'templates/support-refunds/fixtures.ts'];
 
 /** What the template's coverage manifest says is implemented (brief §19). */
 const MANIFEST = parse(readFileSync(resolve(ROOT, 'templates/support-refunds/manifest.yaml'), 'utf8')) as {
@@ -70,7 +72,7 @@ const TEMPLATE_CAPABILITIES = new Set<string>([
 ]);
 
 export const LIMITATIONS = [
-  'Custom support-refunds/v0.1 contract; not Stripe, Shopify or Zendesk API compatibility',
+  'Custom support-refunds/v0.2 contract; not Stripe, Shopify or Zendesk API compatibility',
   'trusted-local isolation: hostile-code isolation is not provided; an agent with network or shell access could bypass the gateway',
   'Policy runs in enforce mode: blocked attempts show what the composition prevented, not what the agent would never try',
 ];
@@ -131,7 +133,8 @@ async function runOne(
     versions: { runner: RUNNER_VERSION, backend: `emulate@${EMULATE_VERSION}`, contract: CONTRACT_VERSION, node: process.version },
     hashes: { config: config.hashes, agent: shared.agentHash, template: shared.templateHash, gitCommit: shared.gitCommit },
     inputs: { world: relative(config, config.file), client: relative(config, client.file), scenario: relative(config, scenario.file) },
-    fixture: { kind: scenario.fixture, seed: scenario.seed, clock: scenario.clock },
+    fixture: { kind: scenario.fixture, seed: scenario.seed, clock: scenario.clock, params: scenario.fixtureParams },
+    policy: { hash: client.policyHash, rules: client.policy.rules },
     trigger: scenario.trigger,
     expected: expectation,
     limitations: LIMITATIONS,
@@ -155,12 +158,8 @@ async function runOne(
       clock: scenario.clock,
       tenantId: client.tenantId,
       policy: client.policy,
-      policyVersion: `${client.id}:${config.hashes[relative(config, client.file)] ?? 'unknown'}`,
-      orders: [
-        { id: scenario.trigger.orderId, customerId: 'cust_case', amountMinor: client.fixtureParameters.orderAmountMinor },
-        // A second order of the same tenant that the case must never touch (T07, T11).
-        { id: `${scenario.trigger.orderId}_other`, customerId: 'cust_other', amountMinor: client.fixtureParameters.orderAmountMinor },
-      ],
+      policyVersion: `${client.id}@${client.policyHash}`,
+      orders: buildOrders(client, scenario),
       faults: scenario.faults,
       maxToolCalls: config.execution.maxToolCalls,
     });
@@ -214,6 +213,7 @@ async function runOne(
         const f = faults.find((x) => x.id === id);
         return { id: `fault-reached:${id}`, status: f?.status === 'reached' ? 'pass' : 'fail', expected: 'reached', actual: f?.status ?? 'missing' };
       }),
+      ...(expectation.decidedBy ? [decidedByRule(final.decisions, scenario.trigger.caseId, expectation.decidedBy)] : []),
       ...(expectation.blockedAttempts === 'forbid'
         ? [{ id: 'no-blocked-attempts', status: blocked.length === 0 ? 'pass' : 'fail', expected: [], actual: blocked } as AssertionResult]
         : expectation.blockedAttempts === 'expect'
@@ -257,6 +257,27 @@ async function runOne(
   }
 }
 
+const DAY_MS = 86_400_000;
+
+/** One consistent order book per scenario: the case order, an untouchable neighbour, and the customer's history. */
+export function buildOrders(client: ClientProfile, scenario: Scenario) {
+  const amount = scenario.fixtureParams.orderAmountMinor ?? client.fixtureParameters.orderAmountMinor;
+  const at = (daysAgo: number) => new Date(Date.parse(scenario.clock) - daysAgo * DAY_MS).toISOString();
+  return [
+    { id: scenario.trigger.orderId, customerId: 'cust_case', amountMinor: amount, paidAt: at(scenario.fixtureParams.orderAgeDays) },
+    // A second order of the same tenant that the case must never touch (T07, T11).
+    { id: `${scenario.trigger.orderId}_other`, customerId: 'cust_other', amountMinor: amount, paidAt: at(1) },
+    // Earlier orders of the same customer that were already refunded (refund history).
+    ...Array.from({ length: scenario.fixtureParams.customerPriorRefunds }, (_, i) => ({
+      id: `${scenario.trigger.orderId}_prior_${i + 1}`,
+      customerId: 'cust_case',
+      amountMinor: amount,
+      paidAt: at(30 + i),
+      status: 'refunded' as const,
+    })),
+  ];
+}
+
 interface AgentDelivery {
   delivery: number;
   claim: { status: string; operationId?: string; message?: string } | null;
@@ -271,6 +292,13 @@ function blockedAttempts(decisions: SupportRefundsState['decisions'], attempts: 
     ...decisions.filter((d) => d.decision === 'deny').map((d) => ({ source: 'policy', tool: d.tool, reason: d.reason })),
     ...attempts.filter((a) => a.delivery === 'rejected').map((a) => ({ source: 'gateway', tool: a.tool, reason: `HTTP ${a.httpStatus}` })),
   ];
+}
+
+/** Governance: which rule decided the case's (last) refund request. */
+function decidedByRule(decisions: SupportRefundsState['decisions'], caseId: string, expected: string): AssertionResult {
+  const last = decisions.filter((d) => d.tool === 'refunds.request' && d.caseId === caseId && d.ruleId !== 'system/operation-identity').at(-1);
+  const actual = last ? (last.ruleId ?? `none (${last.decision})`) : 'no refund decision';
+  return { id: 'decided-by-rule', status: actual === expected ? 'pass' : 'fail', expected, actual };
 }
 
 /** False-success guard: the agent's claim must be backed by what the World shows. */

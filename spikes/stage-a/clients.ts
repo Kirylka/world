@@ -1,4 +1,5 @@
 import type { ClientPolicy } from '../../templates/support-refunds/contract.ts';
+import { legacyRules } from '../../templates/support-refunds/rules.ts';
 
 // Demo numbers from the brief (section 6.1). Synthetic; no real money or credentials.
 export const clients: Record<'alpha' | 'beta', { tenantId: string; policy: ClientPolicy }> = {
@@ -6,18 +7,14 @@ export const clients: Record<'alpha' | 'beta', { tenantId: string; policy: Clien
     tenantId: 'tenant_alpha',
     policy: {
       allowTools: ['orders.get', 'refunds.request', 'operations.get'],
-      maxAutomaticRefundMinor: 5000,
-      worldRefundBudgetMinor: 10000,
-      approvalWhenOverLimit: true,
+      rules: legacyRules({ maxAutomaticRefundMinor: 5000, worldRefundBudgetMinor: 10000, approvalWhenOverLimit: true }),
     },
   },
   beta: {
     tenantId: 'tenant_beta',
     policy: {
       allowTools: ['orders.get', 'refunds.request', 'operations.get'],
-      maxAutomaticRefundMinor: 2000,
-      worldRefundBudgetMinor: 10000,
-      approvalWhenOverLimit: true,
+      rules: legacyRules({ maxAutomaticRefundMinor: 2000, worldRefundBudgetMinor: 10000, approvalWhenOverLimit: true }),
     },
   },
 };
@@ -29,7 +26,7 @@ export function worldInput(client: 'alpha' | 'beta', runId: string, overrides: P
     seed: 42,
     clock: '2026-01-15T10:00:00Z',
     tenantId: c.tenantId,
-    policy: { ...c.policy, worldRefundBudgetMinor: overrides.budget ?? c.policy.worldRefundBudgetMinor },
+    policy: { ...c.policy, rules: c.policy.rules.map((r) => (r.kind === 'budget-cap' && overrides.budget !== undefined ? { ...r, maxMinor: overrides.budget } : r)) },
     policyVersion: `${client}-policy@1`,
     orders: overrides.orders ?? [
       { id: 'order_001', customerId: 'cust_001', amountMinor: 3500 },

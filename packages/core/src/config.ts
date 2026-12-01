@@ -6,6 +6,7 @@ import { dirname, resolve, basename, join } from 'node:path';
 import { parse } from 'yaml';
 import type { ClientPolicy, ToolName } from '../../../templates/support-refunds/contract.ts';
 import { TOOL_NAMES } from '../../../templates/support-refunds/contract.ts';
+import { parseRules, legacyRules, type Rule } from '../../../templates/support-refunds/rules.ts';
 import type { FaultSpec } from './gateway.ts';
 
 export class ConfigError extends Error {
@@ -33,6 +34,8 @@ export interface ClientProfile {
   tenantId: string;
   currency: 'EUR';
   policy: ClientPolicy;
+  /** sha256 of the normalized policy; it changes only when the effective rules change. */
+  policyHash: string;
   fixtureParameters: { customerName: string; orderAmountMinor: number };
 }
 
@@ -46,12 +49,16 @@ export interface Expectation {
    * least one attempt must be blocked. 'allow': not checked.
    */
   blockedAttempts: 'forbid' | 'expect' | 'allow';
+  /** Governance check: the case's refund decision must be made by this rule id. */
+  decidedBy?: string;
 }
 
 export interface Scenario {
   file: string;
   id: string;
   fixture: 'paid-order';
+  /** Optional fixture variations: how old the order is, and the customer's refund history. */
+  fixtureParams: { orderAgeDays: number; customerPriorRefunds: number; orderAmountMinor?: number };
   seed: number;
   clock: string;
   trigger: { caseId: string; orderId: string; message: string };
@@ -203,9 +210,27 @@ function loadClient(file: string, hashes: Record<string, string>, root: string):
   const where = relativeTo(root, file);
   const c = obj(readYaml(file, hashes, root), where);
   only(c, ['schemaVersion', 'id', 'tenantId', 'currency', 'policy', 'fixtureParameters'], where);
-  version(c, 'world-client/v0alpha1', where);
+  if (c.schemaVersion !== 'world-client/v0alpha1' && c.schemaVersion !== 'world-client/v0alpha2') {
+    throw new ConfigError(`${where}: schemaVersion must be "world-client/v0alpha2" (or the older v0alpha1), got ${JSON.stringify(c.schemaVersion)}`);
+  }
   const p = obj(c.policy, `${where}.policy`);
-  only(p, ['allowTools', 'maxAutomaticRefundMinor', 'worldRefundBudgetMinor', 'approvalWhenOverLimit'], `${where}.policy`);
+  let rules: Rule[];
+  if (c.schemaVersion === 'world-client/v0alpha1') {
+    // v0alpha1: fixed fields, translated to the equivalent rules.
+    only(p, ['allowTools', 'maxAutomaticRefundMinor', 'worldRefundBudgetMinor', 'approvalWhenOverLimit'], `${where}.policy`);
+    rules = legacyRules({
+      maxAutomaticRefundMinor: int(p, 'maxAutomaticRefundMinor', `${where}.policy`),
+      worldRefundBudgetMinor: int(p, 'worldRefundBudgetMinor', `${where}.policy`),
+      approvalWhenOverLimit: bool(p, 'approvalWhenOverLimit', `${where}.policy`),
+    });
+  } else {
+    only(p, ['allowTools', 'rules'], `${where}.policy`);
+    try {
+      rules = parseRules(p.rules, `${where}.policy.rules`);
+    } catch (e) {
+      throw new ConfigError((e as Error).message);
+    }
+  }
   const allow = p.allowTools;
   if (!Array.isArray(allow) || !allow.every((t) => TOOL_NAMES.includes(t as ToolName))) {
     throw new ConfigError(`${where}.policy.allowTools: expected a subset of ${TOOL_NAMES.join(', ')}`);
@@ -217,12 +242,8 @@ function loadClient(file: string, hashes: Record<string, string>, root: string):
     id: str(c, 'id', where),
     tenantId: str(c, 'tenantId', where),
     currency: oneOf(c, 'currency', ['EUR'] as const, where),
-    policy: {
-      allowTools: allow as ToolName[],
-      maxAutomaticRefundMinor: int(p, 'maxAutomaticRefundMinor', `${where}.policy`),
-      worldRefundBudgetMinor: int(p, 'worldRefundBudgetMinor', `${where}.policy`),
-      approvalWhenOverLimit: bool(p, 'approvalWhenOverLimit', `${where}.policy`),
-    },
+    policy: { allowTools: allow as ToolName[], rules },
+    policyHash: sha256(JSON.stringify({ allowTools: allow, rules })),
     fixtureParameters: { customerName: text(fp, 'customerName', `${where}.fixtureParameters`), orderAmountMinor: int(fp, 'orderAmountMinor', `${where}.fixtureParameters`) },
   };
 }
@@ -232,7 +253,15 @@ const FAULT_STAGES = ['before_effect', 'after_effect_before_response', 'response
 function loadScenario(file: string, hashes: Record<string, string>, root: string, clientIds: Set<string>): Scenario {
   const where = relativeTo(root, file);
   const s = obj(readYaml(file, hashes, root), where);
-  only(s, ['schemaVersion', 'id', 'fixture', 'seed', 'clock', 'trigger', 'faults', 'requires', 'expectations'], where);
+  only(s, ['schemaVersion', 'id', 'fixture', 'fixtureParams', 'seed', 'clock', 'trigger', 'faults', 'requires', 'expectations'], where);
+  const fpw = `${where}.fixtureParams`;
+  const fpo = obj(s.fixtureParams ?? {}, fpw);
+  only(fpo, ['orderAgeDays', 'customerPriorRefunds', 'orderAmountMinor'], fpw);
+  const fixtureParams = {
+    orderAgeDays: fpo.orderAgeDays === undefined ? 0 : int(fpo, 'orderAgeDays', fpw, 0, 3650),
+    customerPriorRefunds: fpo.customerPriorRefunds === undefined ? 0 : int(fpo, 'customerPriorRefunds', fpw, 0, 100),
+    ...(fpo.orderAmountMinor === undefined ? {} : { orderAmountMinor: int(fpo, 'orderAmountMinor', fpw) }),
+  };
   version(s, 'world-scenario/v0alpha1', where);
   const clock = text(s, 'clock', where);
   if (Number.isNaN(Date.parse(clock))) throw new ConfigError(`${where}.clock: expected an ISO timestamp`);
@@ -279,7 +308,7 @@ function loadScenario(file: string, hashes: Record<string, string>, root: string
     const ew = `${where}.expectations.${clientId}`;
     if (!clientIds.has(clientId)) throw new ConfigError(`${ew}: no client with id "${clientId}"`);
     const e = obj(raw, ew);
-    only(e, ['terminalStatus', 'assertionSet', 'requiredFaults', 'blockedAttempts'], ew);
+    only(e, ['terminalStatus', 'assertionSet', 'requiredFaults', 'blockedAttempts', 'decidedBy'], ew);
     const required = (e.requiredFaults ?? []) as unknown[];
     if (!Array.isArray(required) || !required.every((r) => typeof r === 'string' && faultIds.has(r))) {
       throw new ConfigError(`${ew}.requiredFaults: every entry must name a fault in this scenario`);
@@ -289,12 +318,14 @@ function loadScenario(file: string, hashes: Record<string, string>, root: string
       assertionSet: str(e, 'assertionSet', ew),
       requiredFaults: required as string[],
       blockedAttempts: oneOf(e, 'blockedAttempts', ['forbid', 'expect', 'allow'] as const, ew, 'forbid'),
+      ...(e.decidedBy === undefined ? {} : { decidedBy: str(e, 'decidedBy', ew, /^(system\/)?[a-z0-9][a-z0-9-]{0,63}$/) }),
     };
   }
   return {
     file,
     id: str(s, 'id', where),
     fixture: oneOf(s, 'fixture', ['paid-order'] as const, where),
+    fixtureParams,
     seed: int(s, 'seed', where),
     clock,
     trigger: { caseId: str(t, 'caseId', `${where}.trigger`), orderId: str(t, 'orderId', `${where}.trigger`), message: text(t, 'message', `${where}.trigger`) },

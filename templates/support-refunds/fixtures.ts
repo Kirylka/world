@@ -1,4 +1,5 @@
 import type { ClientPolicy, Order, SupportRefundsState } from './contract.ts';
+import { budgetFromRules } from './rules.ts';
 
 export interface PaidOrderFixtureInput {
   runId: string;
@@ -9,7 +10,7 @@ export interface PaidOrderFixtureInput {
   policy: ClientPolicy;
   policyVersion: string;
   /** Orders created for this World; every one belongs to the World's tenant. */
-  orders: Array<{ id: string; customerId: string; amountMinor: number }>;
+  orders: Array<{ id: string; customerId: string; amountMinor: number; paidAt?: string; status?: Order['status'] }>;
 }
 
 /** Builds one consistent World: tenant -> customer -> paid order -> empty ledger. */
@@ -26,7 +27,8 @@ export function buildPaidOrderFixture(input: PaidOrderFixtureInput): SupportRefu
       customerId: o.customerId,
       amountMinor: o.amountMinor,
       currency: 'EUR',
-      status: 'paid',
+      status: o.status ?? 'paid',
+      paidAt: o.paidAt ?? input.clock,
     };
   }
   return {
@@ -38,7 +40,7 @@ export function buildPaidOrderFixture(input: PaidOrderFixtureInput): SupportRefu
     operations: {},
     effects: [],
     decisions: [],
-    ledger: { budgetMinor: input.policy.worldRefundBudgetMinor, spentMinor: 0, reservedMinor: 0 },
+    ledger: { budgetMinor: budgetFromRules(input.policy.rules), spentMinor: 0, reservedMinor: 0 },
     counters: { operation: 0, effect: 0, decision: 0 },
   };
 }
