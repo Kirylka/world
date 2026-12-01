@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os';
 import { join, extname, resolve } from 'node:path';
 import type { AgentResult, WorldTask } from '../../sdk/src/index.ts';
 
-const STATUSES = ['completed', 'needs_approval', 'failed', 'unresolved'];
+const STATUSES = ['completed', 'needs_approval', 'escalated', 'failed', 'unresolved'];
 
 export interface AgentRun {
   claimed: AgentResult | null;

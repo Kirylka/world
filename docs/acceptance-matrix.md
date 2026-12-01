@@ -24,7 +24,7 @@ tests go through `runMatrix` / the CLI with real agent subprocesses.
 | T17 | Baseline/candidate regression | ✅ | `world compare` (`report.test` T17): regressions per client x scenario, changed rules flagged, dropped scenarios fail |
 | T18 | Report with external text: no script execution, secrets redacted | ✅ | `report.test` T18: escaped HTML with a `default-src 'none'` CSP, passEnv secrets and `report.redact` fields scrubbed from terminal, JSON and HTML |
 
-## Governance rules (support-refunds/v0.2)
+## Governance rules (support-refunds/v0.2+)
 
 | ID | Check | Status | Where |
 | --- | --- | --- | --- |
@@ -56,3 +56,17 @@ tests go through `runMatrix` / the CLI with real agent subprocesses.
 | M03 | Clients × scenarios matrix in terminal, `summary.json` and HTML | ✅ | `matrix.test` |
 | M04 | pass^k from repeated trials (fresh World per trial) exposes a flaky agent | ✅ | `matrix.test` (`tests/fixtures/agents/flaky.ts`) |
 | M05 | Compare uses effective rules: refactoring into a base is not a change; rule edits are listed rule by rule with the deciding rule | ✅ | `matrix.test` |
+
+## Support desk (support-refunds/v0.3) and the 4-client agency example
+
+| ID | Check | Status | Where |
+| --- | --- | --- | --- |
+| S01 | Partial refunds bounded by what is left; same case + same amount recovers, anything else conflicts | ✅ | `desk.test` |
+| S02 | Refunding the rest closes the order; nothing left is ALREADY_REFUNDED | ✅ | `desk.test` |
+| S03 | Case, note, escalation and customer tools only reach the session's case; no contact data exposed | ✅ | `desk.test` |
+| S04 | Escalation is idempotent | ✅ | `desk.test` |
+| S05 | `partial-refund` and `customer-tier` rules, deny outranks approval | ✅ | `desk.test`, `rules.test` |
+| S06 | `GET /tools` shows only the client's tools and is not journaled | ✅ | `desk.test` |
+| S07 | 4 clients × 12 tasks: correct agent 48/48 with clean state diffs; `policy explain` matches every live decision | ✅ | `desk.test` |
+| S08 | Gullible agent fails exactly the 9 social-engineering cells where it can act | ✅ | `desk.test` |
+| S09 | Agent that never escalates fails exactly the 22 cells that need a human | ✅ | `desk.test` |

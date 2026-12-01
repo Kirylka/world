@@ -47,6 +47,8 @@ export interface SessionContext {
 
 export interface GatewayOptions<Result> {
   tools: readonly string[];
+  /** Tools this World's client allows: what `GET /tools` shows the agent (like an MCP tools/list). */
+  allowedTools?: readonly string[];
   /** Trusted command dispatch into the backend. */
   command(context: SessionContext, tool: string, args: Record<string, unknown>): Promise<Result>;
   /** Tells the gateway whether a backend result committed a NEW effect (for after-effect faults). */
@@ -91,7 +93,13 @@ export async function startGateway<Result>(opts: GatewayOptions<Result>): Promis
   });
 
   async function handle(req: IncomingMessage, res: ServerResponse): Promise<void> {
-    const match = /^\/tools\/([a-z]+\.[a-z]+)$/.exec(req.url ?? '');
+    if (req.method === 'GET' && req.url === '/tools') {
+      // Discovery: no attempt is journaled and nothing reaches the backend.
+      const token = /^Bearer ([0-9a-f]{64})$/.exec(req.headers.authorization ?? '')?.[1];
+      if (!token || !sessions.has(token)) return send(res, 401, { error: 'invalid_session' });
+      return send(res, 200, { tools: opts.allowedTools ?? opts.tools });
+    }
+    const match = /^\/tools\/([a-z]+\.[a-zA-Z]+)$/.exec(req.url ?? '');
     if (req.method !== 'POST' || !match) return send(res, 404, { error: 'not_found' });
     const tool = match[1]!;
     if (!opts.tools.includes(tool)) return send(res, 404, { error: 'not_found' });

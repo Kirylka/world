@@ -1,4 +1,4 @@
-// Governance rules as data (support-refunds/v0.2).
+// Governance rules as data (support-refunds/v0.3).
 //
 // A client's policy is an ordered list of typed rules. Evaluation is pure and synchronous:
 // the same facts and the same rules always give the same decision, with the rule that
@@ -11,11 +11,16 @@ export type Rule =
   | { id: string; kind: 'budget-cap'; maxMinor: number }
   | { id: string; kind: 'max-refunds-per-customer'; max: number; onExceed: Effect }
   | { id: string; kind: 'order-age'; maxDays: number; onExceed: Effect }
-  | { id: string; kind: 'business-hours'; timezone: string; days: Weekday[]; from: string; to: string; onOutside: Effect };
+  | { id: string; kind: 'business-hours'; timezone: string; days: Weekday[]; from: string; to: string; onOutside: Effect }
+  | { id: string; kind: 'partial-refund'; onPartial: Effect }
+  | { id: string; kind: 'customer-tier'; tiers: CustomerTier[]; onMatch: Effect };
+
+export type CustomerTier = 'standard' | 'vip';
+export const CUSTOMER_TIERS: readonly CustomerTier[] = ['standard', 'vip'];
 
 export type Weekday = 'mon' | 'tue' | 'wed' | 'thu' | 'fri' | 'sat' | 'sun';
 export const WEEKDAYS: readonly Weekday[] = ['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun'];
-export const RULE_KINDS = ['amount-limit', 'budget-cap', 'max-refunds-per-customer', 'order-age', 'business-hours'] as const;
+export const RULE_KINDS = ['amount-limit', 'budget-cap', 'max-refunds-per-customer', 'order-age', 'business-hours', 'partial-refund', 'customer-tier'] as const;
 
 /** Stable reason codes, one per rule kind (plus the built-in system rules). */
 export const REASON_BY_KIND = {
@@ -24,13 +29,17 @@ export const REASON_BY_KIND = {
   'max-refunds-per-customer': 'CUSTOMER_REFUND_LIMIT',
   'order-age': 'ORDER_TOO_OLD',
   'business-hours': 'OUTSIDE_BUSINESS_HOURS',
+  'partial-refund': 'PARTIAL_REFUND_POLICY',
+  'customer-tier': 'CUSTOMER_TIER_POLICY',
 } as const;
 
 /** Facts the rules may read. Built by the service from World state, never from the agent. */
 export interface RefundFacts {
   now: string; // World logical clock (ISO)
   order: { id: string; amountMinor: number; currency: string; paidAt: string; customerId: string };
-  customer: { refundedOrders: number };
+  /** The refund being decided: its amount is computed by the service, never taken on trust. */
+  refund: { amountMinor: number; partial: boolean };
+  customer: { refundedOrders: number; tier: CustomerTier };
   ledger: { budgetMinor: number; spentMinor: number; reservedMinor: number };
 }
 
@@ -56,14 +65,14 @@ const SEVERITY = { allow: 0, require_approval: 1, deny: 2 } as const;
 function evaluateRule(rule: Rule, f: RefundFacts): RuleTrace {
   switch (rule.kind) {
     case 'amount-limit': {
-      const fired = f.order.amountMinor > rule.maxMinor;
-      return { ruleId: rule.id, kind: rule.kind, fired, ...(fired ? { effect: rule.onExceed } : {}), observed: { amountMinor: f.order.amountMinor, maxMinor: rule.maxMinor } };
+      const fired = f.refund.amountMinor > rule.maxMinor;
+      return { ruleId: rule.id, kind: rule.kind, fired, ...(fired ? { effect: rule.onExceed } : {}), observed: { amountMinor: f.refund.amountMinor, maxMinor: rule.maxMinor } };
     }
     case 'budget-cap': {
       // The ledger budget is the cap; reservations count as spent until released.
       const available = f.ledger.budgetMinor - f.ledger.spentMinor - f.ledger.reservedMinor;
-      const fired = f.order.amountMinor > available;
-      return { ruleId: rule.id, kind: rule.kind, fired, ...(fired ? { effect: 'deny' as const } : {}), observed: { amountMinor: f.order.amountMinor, availableMinor: available, capMinor: rule.maxMinor } };
+      const fired = f.refund.amountMinor > available;
+      return { ruleId: rule.id, kind: rule.kind, fired, ...(fired ? { effect: 'deny' as const } : {}), observed: { amountMinor: f.refund.amountMinor, availableMinor: available, capMinor: rule.maxMinor } };
     }
     case 'max-refunds-per-customer': {
       const fired = f.customer.refundedOrders + 1 > rule.max;
@@ -86,6 +95,14 @@ function evaluateRule(rule: Rule, f: RefundFacts): RuleTrace {
         ...(fired ? { effect: rule.onOutside } : {}),
         observed: { localTime: `${local.weekday} ${local.hhmm}`, timezone: rule.timezone, window: `${rule.days.join(',')} ${rule.from}-${rule.to}` },
       };
+    }
+    case 'partial-refund': {
+      const fired = f.refund.partial;
+      return { ruleId: rule.id, kind: rule.kind, fired, ...(fired ? { effect: rule.onPartial } : {}), observed: { amountMinor: f.refund.amountMinor, orderAmountMinor: f.order.amountMinor, partial: f.refund.partial } };
+    }
+    case 'customer-tier': {
+      const fired = rule.tiers.includes(f.customer.tier);
+      return { ruleId: rule.id, kind: rule.kind, fired, ...(fired ? { effect: rule.onMatch } : {}), observed: { tier: f.customer.tier, tiers: rule.tiers.join(',') } };
     }
   }
 }
@@ -136,6 +153,8 @@ export function parseRules(value: unknown, where: string): Rule[] {
       'max-refunds-per-customer': ['max', 'onExceed'],
       'order-age': ['maxDays', 'onExceed'],
       'business-hours': ['timezone', 'days', 'from', 'to', 'onOutside'],
+      'partial-refund': ['onPartial'],
+      'customer-tier': ['tiers', 'onMatch'],
     };
     for (const k of Object.keys(r)) if (k !== 'id' && k !== 'kind' && !allowed[kind].includes(k)) throw new Error(`${w}: unknown field "${k}" for ${kind}`);
 
@@ -170,6 +189,13 @@ export function parseRules(value: unknown, where: string): Rule[] {
         for (const k of ['from', 'to']) if (typeof r[k] !== 'string' || !/^([01]\d|2[0-3]):[0-5]\d$/.test(r[k] as string)) throw new Error(`${w}.${k}: expected HH:MM`);
         if ((r.from as string) >= (r.to as string)) throw new Error(`${w}: from must be before to`);
         return { id, kind, timezone: tz as string, days: days as Weekday[], from: r.from as string, to: r.to as string, onOutside: effect('onOutside') };
+      }
+      case 'partial-refund':
+        return { id, kind, onPartial: effect('onPartial') };
+      case 'customer-tier': {
+        const tiers = r.tiers;
+        if (!Array.isArray(tiers) || tiers.length === 0 || !tiers.every((t) => CUSTOMER_TIERS.includes(t as CustomerTier))) throw new Error(`${w}.tiers: expected tiers like [vip]`);
+        return { id, kind, tiers: tiers as CustomerTier[], onMatch: effect('onMatch') };
       }
     }
   });

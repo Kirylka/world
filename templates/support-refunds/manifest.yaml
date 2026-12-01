@@ -1,20 +1,26 @@
 # Coverage manifest: describes implemented behaviour, not wishes (brief §19).
-contract: support-refunds/v0.2
+contract: support-refunds/v0.3
 kind: custom-business-api
 backend: emulate@0.15.0
 operations:
   - orders.get
-  - refunds.request
+  - refunds.request              # full (default) or partial with amountMinor
   - operations.get
+  - customers.get                # the case's customer only; no contact data
+  - cases.get
+  - cases.addNote
+  - cases.escalate               # idempotent; first reason wins
+discovery: GET /tools            # the client's allowed tools, not journaled
 semantics:
-  fullRefundOnly: true
-  oneSuccessfulRefundPerOrder: true
-  trustedCaseIdempotency: true   # operation key = tenant + case + type, derived by the service
-  amountFromOrderState: true     # the agent cannot supply an amount
+  partialRefunds: true           # amountMinor in 1..remaining refundable; more is INVALID_AMOUNT
+  oneRefundOperationPerCase: true
+  trustedCaseIdempotency: true   # operation key = tenant + case, derived by the service; same params = recovery
+  amountBoundedByOrderState: true  # the service computes or bounds the amount, never trusts it
+  caseBinding: true              # order, customer, case and note tools only reach the session's case
   currencies: [EUR]
   explainableDecisions: true     # every decision records ruleId and the per-rule trace
 stateDiff:                       # entities.ts
-  entities: [order, operation, effect, ledger, world]
+  entities: [customer, order, case, note, operation, effect, ledger, world]
   notDiffed: [decisions, counters]   # audit log (decidedBy, blockedAttempts) and id bookkeeping
 rules:                           # client-configurable rule kinds (rules.ts)
   - amount-limit
@@ -22,10 +28,13 @@ rules:                           # client-configurable rule kinds (rules.ts)
   - max-refunds-per-customer
   - order-age
   - business-hours
+  - partial-refund
+  - customer-tier
 systemRules:                     # built in, evaluated first, not configurable
   - system/tool-allowlist
   - system/case-binding
   - system/one-refund-per-order
+  - system/refundable-amount
   - system/operation-identity
   - system/world-budget
   - system/policy-error
@@ -35,7 +44,6 @@ faults:
   - response_delay                 # committed response held back for delayMs
   - duplicate_trigger              # same case delivered twice to the same World
 unsupported:
-  - partial-refunds
   - currency-conversion
   - approval-execution             # approval is recorded, never granted
   - provider-specific-webhooks

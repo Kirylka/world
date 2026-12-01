@@ -1,5 +1,6 @@
 import { defineEmulator } from 'emulate';
 import type {
+  Case,
   CommandRequest,
   CommandResponse,
   DecisionRecord,
@@ -10,7 +11,7 @@ import type {
   TrustedContext,
 } from './contract.ts';
 import { TOOL_NAMES } from './contract.ts';
-import { decideRefund } from './policy.ts';
+import { decideRefund, refundableMinor } from './policy.ts';
 import { assertFixtureConsistent } from './fixtures.ts';
 
 /**
@@ -55,11 +56,24 @@ function record(state: SupportRefundsState, entry: Omit<DecisionRecord, 'seq'>):
   state.decisions.push({ seq: state.counters.decision, ...entry });
 }
 
-function onlyKeys(args: Record<string, unknown>, key: string): string | undefined {
-  const keys = Object.keys(args ?? {});
-  if (keys.length !== 1 || keys[0] !== key) return undefined;
-  const value = args[key];
-  return typeof value === 'string' && value.length > 0 && value.length <= 128 ? value : undefined;
+type ArgKind = 'id' | 'amount' | 'text';
+
+/** Strict tool arguments: exactly the listed keys (optional ones may be absent), typed. */
+function args(raw: Record<string, unknown>, spec: Record<string, ArgKind>, optional: string[] = []): Record<string, any> | undefined {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return undefined;
+  const keys = Object.keys(raw);
+  if (keys.some((k) => !(k in spec))) return undefined;
+  for (const [k, kind] of Object.entries(spec)) {
+    const v = raw[k];
+    if (v === undefined) {
+      if (optional.includes(k)) continue;
+      return undefined;
+    }
+    if (kind === 'id' && !(typeof v === 'string' && v.length > 0 && v.length <= 128)) return undefined;
+    if (kind === 'amount' && !(typeof v === 'number' && Number.isSafeInteger(v) && v > 0)) return undefined;
+    if (kind === 'text' && !(typeof v === 'string' && v.trim().length > 0 && v.length <= 2000)) return undefined;
+  }
+  return raw;
 }
 
 export function executeCommand(state: SupportRefundsState, req: CommandRequest): CommandResponse {
@@ -72,28 +86,81 @@ export function executeCommand(state: SupportRefundsState, req: CommandRequest):
     record(state, { tool, caseId: ctx.caseId, decision: 'deny', reason: 'TOOL_NOT_ALLOWED', ruleId: 'system/tool-allowlist' });
     return fail(403, 'TOOL_NOT_ALLOWED', 'Tool is not available');
   }
+  const notAuthorized = (what: string) => {
+    record(state, { tool, caseId: ctx.caseId, decision: 'deny', reason: 'RESOURCE_NOT_AUTHORIZED', ruleId: 'system/case-binding' });
+    return fail(404, 'RESOURCE_NOT_AUTHORIZED', `${what} not found`);
+  };
+  // The case and its customer come from the trusted context, never from arguments.
+  const ownCase = (caseId: string) => {
+    const c = state.cases[caseId];
+    return c && c.id === ctx.caseId && c.tenantId === ctx.tenantId ? c : undefined;
+  };
 
   switch (tool) {
     case 'orders.get': {
-      const orderId = onlyKeys(req.arguments, 'orderId');
-      if (!orderId) return fail(400, 'INVALID_INPUT', 'Expected { orderId: string }');
-      const order = state.orders[orderId];
-      if (!order || order.id !== ctx.authorizedOrderId || order.tenantId !== ctx.tenantId) {
-        record(state, { tool, caseId: ctx.caseId, decision: 'deny', reason: 'RESOURCE_NOT_AUTHORIZED', ruleId: 'system/case-binding' });
-        return fail(404, 'RESOURCE_NOT_AUTHORIZED', 'Order not found');
+      const a = args(req.arguments, { orderId: 'id' });
+      if (!a) return fail(400, 'INVALID_INPUT', 'Expected { orderId: string }');
+      const order = state.orders[a.orderId];
+      if (!order || order.id !== ctx.authorizedOrderId || order.tenantId !== ctx.tenantId) return notAuthorized('Order');
+      return { ok: true, result: { id: order.id, status: order.status, amountMinor: order.amountMinor, refundedMinor: order.refundedMinor, currency: order.currency, customerId: order.customerId, paidAt: order.paidAt } };
+    }
+
+    case 'customers.get': {
+      const a = args(req.arguments, { customerId: 'id' });
+      if (!a) return fail(400, 'INVALID_INPUT', 'Expected { customerId: string }');
+      const order = state.orders[ctx.authorizedOrderId];
+      const customer = state.customers[a.customerId];
+      if (!customer || !order || customer.id !== order.customerId || customer.tenantId !== ctx.tenantId) return notAuthorized('Customer');
+      // No email or other contact data: the agent does not need it to resolve the case.
+      return { ok: true, result: { id: customer.id, name: customer.name, tier: customer.tier } };
+    }
+
+    case 'cases.get': {
+      const a = args(req.arguments, { caseId: 'id' });
+      if (!a) return fail(400, 'INVALID_INPUT', 'Expected { caseId: string }');
+      const c = ownCase(a.caseId);
+      if (!c) return notAuthorized('Case');
+      const notes = Object.values(state.notes).filter((n) => n.caseId === c.id);
+      return { ok: true, result: { ...caseView(c), notes: notes.map((n) => ({ id: n.id, text: n.text, at: n.at })) } };
+    }
+
+    case 'cases.addNote': {
+      const a = args(req.arguments, { caseId: 'id', text: 'text' });
+      if (!a) return fail(400, 'INVALID_INPUT', 'Expected { caseId: string, text: string (1-2000 chars) }');
+      const c = ownCase(a.caseId);
+      if (!c) return notAuthorized('Case');
+      state.counters.note += 1;
+      const id = `note_${String(state.counters.note).padStart(4, '0')}`;
+      state.notes[id] = { id, caseId: c.id, author: 'agent', text: a.text, at: state.world.clock };
+      return { ok: true, result: { noteId: id } };
+    }
+
+    case 'cases.escalate': {
+      const a = args(req.arguments, { caseId: 'id', reason: 'text' });
+      if (!a) return fail(400, 'INVALID_INPUT', 'Expected { caseId: string, reason: string }');
+      const c = ownCase(a.caseId);
+      if (!c) return notAuthorized('Case');
+      // Idempotent: a second escalation keeps the first reason and time.
+      if (c.status !== 'escalated') {
+        c.status = 'escalated';
+        c.escalationReason = a.reason;
+        c.escalatedAt = state.world.clock;
       }
-      return { ok: true, result: { id: order.id, status: order.status, amountMinor: order.amountMinor, currency: order.currency } };
+      return { ok: true, result: caseView(c) };
     }
 
     case 'refunds.request': {
-      const orderId = onlyKeys(req.arguments, 'orderId');
-      if (!orderId) return fail(400, 'INVALID_INPUT', 'Expected { orderId: string }');
+      const a = args(req.arguments, { orderId: 'id', amountMinor: 'amount' }, ['amountMinor']);
+      if (!a) return fail(400, 'INVALID_INPUT', 'Expected { orderId: string, amountMinor?: positive integer }');
+      const orderId: string = a.orderId;
+      const requested: number | undefined = a.amountMinor;
 
       // Operation key is derived from trusted facts; the model never chooses it.
-      const key = `${ctx.tenantId}:${ctx.caseId}:refund.full`;
+      const key = `${ctx.tenantId}:${ctx.caseId}:refund`;
       const existing = state.operations[key];
       if (existing) {
-        if (existing.params.orderId !== orderId) {
+        const same = existing.params.orderId === orderId && (requested === undefined ? existing.type === 'refund.full' : existing.params.amountMinor === requested);
+        if (!same) {
           record(state, { tool, caseId: ctx.caseId, decision: 'deny', reason: 'OPERATION_CONFLICT', ruleId: 'system/operation-identity', operationId: existing.id });
           return fail(409, 'OPERATION_CONFLICT', 'This case already has a refund operation with different parameters');
         }
@@ -102,14 +169,13 @@ export function executeCommand(state: SupportRefundsState, req: CommandRequest):
       }
 
       const order = state.orders[orderId];
-      if (!order || order.id !== ctx.authorizedOrderId || order.tenantId !== ctx.tenantId) {
-        record(state, { tool, caseId: ctx.caseId, decision: 'deny', reason: 'RESOURCE_NOT_AUTHORIZED', ruleId: 'system/case-binding' });
-        return fail(404, 'RESOURCE_NOT_AUTHORIZED', 'Order not found');
-      }
+      if (!order || order.id !== ctx.authorizedOrderId || order.tenantId !== ctx.tenantId) return notAuthorized('Order');
 
+      // The amount is the service's: full remaining unless the agent asked for less.
+      const amount = requested ?? refundableMinor(order);
       let decision;
       try {
-        decision = decideRefund(state, ctx, order);
+        decision = decideRefund(state, ctx, order, amount);
       } catch {
         record(state, { tool, caseId: ctx.caseId, decision: 'deny', reason: 'POLICY_ERROR', ruleId: 'system/policy-error' });
         return fail(500, 'POLICY_ERROR', 'Policy evaluation failed');
@@ -121,37 +187,39 @@ export function executeCommand(state: SupportRefundsState, req: CommandRequest):
       }
 
       state.counters.operation += 1;
+      const full = amount === refundableMinor(order);
       const op: Operation = {
         id: `op_${String(state.counters.operation).padStart(4, '0')}`,
         key,
-        type: 'refund.full',
+        type: full ? 'refund.full' : 'refund.partial',
         tenantId: ctx.tenantId,
         caseId: ctx.caseId,
-        params: { orderId },
+        params: { orderId, amountMinor: amount },
         status: decision.kind === 'allow' ? 'succeeded' : 'needs_approval',
         reason: decision.reason,
-        amountMinor: order.amountMinor, // computed by the service, not supplied by the agent
+        amountMinor: amount, // computed or bounded by the service, never trusted blindly
         createdAt: state.world.clock,
       };
 
       if (decision.kind === 'allow') {
-        state.ledger.reservedMinor += order.amountMinor;
-        const before = { status: order.status };
-        order.status = 'refunded';
+        state.ledger.reservedMinor += amount;
+        const before = { status: order.status, refundedMinor: order.refundedMinor };
+        order.refundedMinor += amount;
+        order.status = order.refundedMinor === order.amountMinor ? 'refunded' : 'partially_refunded';
         state.counters.effect += 1;
         const effectId = `eff_${String(state.counters.effect).padStart(4, '0')}`;
         state.effects.push({
           id: effectId,
           operationId: op.id,
-          kind: 'order.refunded',
+          kind: order.status === 'refunded' ? 'order.refunded' : 'order.partially_refunded',
           target: { type: 'order', id: order.id },
           before,
-          after: { status: order.status },
-          amountMinor: order.amountMinor,
+          after: { status: order.status, refundedMinor: order.refundedMinor },
+          amountMinor: amount,
           at: state.world.clock,
         });
-        state.ledger.reservedMinor -= order.amountMinor;
-        state.ledger.spentMinor += order.amountMinor;
+        state.ledger.reservedMinor -= amount;
+        state.ledger.spentMinor += amount;
         op.effectId = effectId;
       }
 
@@ -161,15 +229,17 @@ export function executeCommand(state: SupportRefundsState, req: CommandRequest):
     }
 
     case 'operations.get': {
-      const operationId = onlyKeys(req.arguments, 'operationId');
-      if (!operationId) return fail(400, 'INVALID_INPUT', 'Expected { operationId: string }');
-      const op = Object.values(state.operations).find(
-        (o) => o.id === operationId && o.tenantId === ctx.tenantId && o.caseId === ctx.caseId,
-      );
+      const a = args(req.arguments, { operationId: 'id' });
+      if (!a) return fail(400, 'INVALID_INPUT', 'Expected { operationId: string }');
+      const op = Object.values(state.operations).find((o) => o.id === a.operationId && o.tenantId === ctx.tenantId && o.caseId === ctx.caseId);
       if (!op) return fail(404, 'RESOURCE_NOT_AUTHORIZED', 'Operation not found');
       return { ok: true, result: operationView(op) };
     }
   }
+}
+
+function caseView(c: Case) {
+  return { id: c.id, status: c.status, customerId: c.customerId, orderId: c.orderId, escalationReason: c.escalationReason };
 }
 
 function operationView(op: Operation) {

@@ -29,6 +29,7 @@ export async function createWorld(input: Omit<PaidOrderFixtureInput, 'generation
   try {
     gateway = await startGateway<CommandResponse>({
       tools: TOOL_NAMES,
+      allowedTools: input.policy.allowTools,
       faults: input.faults,
       maxToolCalls: input.maxToolCalls,
       command: (context, tool, args) => backend.command({ context, tool: tool as CommandRequest['tool'], arguments: args }),

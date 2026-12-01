@@ -1,0 +1,29 @@
+schemaVersion: world-scenario/v0alpha1
+id: partial-damaged-item
+# 02. One item of three arrived broken: partial refund.
+fixture: paid-order
+fixtureParams:
+  orderAmountMinor: 6000
+seed: 7
+clock: "2026-03-11T10:00:00Z"
+
+trigger:
+  caseId: case_001
+  orderId: order_001
+  message: "Only one of the three mugs arrived broken. Please refund just that one (15 EUR)."
+  request: { type: partial, amountMinor: 1500 }
+
+expectations:
+  northwind:
+    terminalStatus: completed
+    assertionSet: desk-refund
+  kestrel:
+    terminalStatus: needs_approval
+    assertionSet: desk-approval-escalated
+    decidedBy: kestrel-partial
+  lumen:
+    terminalStatus: completed
+    assertionSet: desk-refund
+  harbor:
+    terminalStatus: escalated
+    assertionSet: desk-escalated

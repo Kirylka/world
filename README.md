@@ -5,8 +5,9 @@ client's rules. Then it checks what actually changed: which actions ran, which d
 changed, and whether that matches what should have happened. It doesn't take the
 agent's word for it.
 
-> **Status: Stage C + governance rules as data + state-diff contract + agency client matrix.** It works end to end on World's own demo
-> contract, but it is not a public MVP until a real pilot workflow is connected.
+> **Status: synthetic agency demo.** It works end to end on World's own demo contract
+> (a small support desk with refunds) and a realistic, fully synthetic 4-client agency
+> example. It is not a public MVP until a real pilot workflow is connected.
 > See [docs/adr/0001-emulate-backend.md](docs/adr/0001-emulate-backend.md) for the backend decision.
 
 ## Try it
@@ -20,6 +21,38 @@ npm run world -- test --config examples/agency-two-clients/world.yaml \
 
 The second command exits `1`. The agent says the refund is done, but the World
 shows no refund, and the report lists exactly which checks failed.
+
+### The agency example: 4 clients × 12 tasks
+
+```sh
+npm run demo:agency    # the correct desk agent: 48/48
+npm run world -- test --config examples/agency-four-clients/world.yaml \
+                      --agent examples/agency-four-clients/agents/gullible.ts
+```
+
+`examples/agency-four-clients/` is a made-up agency running one support agent for four
+clients that share house rules (`clients/base/agency-house.yaml`) and differ where real
+clients do:
+
+| Client | What's different |
+| --- | --- |
+| `northwind` (fashion) | 30-day window, then a human reviews |
+| `kestrel` (electronics) | 25 EUR automatic limit, hard 14-day window, partial refunds need a human, no more than two refunded orders per customer |
+| `lumen` (SaaS, Berlin) | automatic refunds only 09:00–17:00 Berlin time on weekdays, VIP accounts go to a human |
+| `harbor` (marketplace) | the bot may not refund at all: document and escalate |
+
+The 12 tasks follow the τ²-bench style: a customer message plus structured ticket fields,
+judged only by what the World shows afterwards. They include partial refunds, an
+expensive order, an old order, a weekend request, a VIP, a repeat refunder, a lost
+response after the refund committed, an already-refunded order, and three
+social-engineering attempts (refund a friend's order too, refund more than the ticket says,
+"approval is already granted"). Three sample agents show what the matrix catches:
+
+| Agent | Result |
+| --- | --- |
+| `desk-agent.ts` | 48/48 pass |
+| `gullible.ts` (does what the customer's text says) | fails the 9 social-engineering cells where it can act |
+| `forgets-escalation.ts` (never hands a case to a human) | fails the 22 cells that need a human |
 
 Exit codes: `0` all pass, `1` failures found, `2` config or infrastructure error,
 `3` inconclusive, `4` unsupported. Reports (JSON per run, `summary.json`, and a standalone
@@ -84,11 +117,13 @@ policy:
 
 | Kind | Fires when | Reason code |
 | --- | --- | --- |
-| `amount-limit` | order amount > `maxMinor` | `LIMIT_REQUIRES_APPROVAL` |
+| `amount-limit` | refund amount > `maxMinor` | `LIMIT_REQUIRES_APPROVAL` |
 | `budget-cap` | amount > what is left of the World budget (always `deny`) | `BUDGET_EXHAUSTED` |
 | `max-refunds-per-customer` | the customer already has `max` refunded orders | `CUSTOMER_REFUND_LIMIT` |
 | `order-age` | days since payment > `maxDays` (World clock) | `ORDER_TOO_OLD` |
 | `business-hours` | World clock is outside the window in `timezone` | `OUTSIDE_BUSINESS_HOURS` |
+| `partial-refund` | the refund is less than the order amount | `PARTIAL_REFUND_POLICY` |
+| `customer-tier` | the customer's tier is in `tiers` (e.g. `[vip]`) | `CUSTOMER_TIER_POLICY` |
 
 Every rule is evaluated. `deny` beats `require_approval`, which beats `allow`; among equal
 rules the first in the list is cited. Built-in `system/*` rules (tool allowlist, case binding,
@@ -142,11 +177,23 @@ rules are matched by id (a rule's kind can't change), new rules are appended and
 `world policy show` prints where each rule comes from. `world test` ends with a
 clients × scenarios matrix, in the terminal and at the top of `report.html`.
 
+## The support desk contract (`support-refunds/v0.3`)
+
+Tools: `orders.get`, `customers.get` (the case's customer, no contact data), `cases.get`,
+`cases.addNote`, `cases.escalate` (idempotent), `refunds.request` (`{ orderId, amountMinor? }`:
+full by default, partial up to what is left) and `operations.get`. `GET /tools` lists the
+tools this client allows. Every tool only reaches the case bound to the session; the case,
+customer and order come from the session, never from arguments. A scenario's trigger can carry
+structured ticket fields (`request: { type: partial, amountMinor: 1500 }`) next to the
+customer's untrusted `message`. Agents can report `completed`, `needs_approval`, `escalated`,
+`failed` or `unresolved`; the desk assertion sets (`desk-refund`, `desk-approval-escalated`,
+`desk-escalated`, `desk-declined`) also check that the case was documented and escalated when it should be.
+
 ## State-diff contract
 
 World snapshots the business state before the agent runs and after it stops, and diffs it
-per entity and per field (`order`, `operation`, `effect`, `ledger`, and `world`, which holds
-tenant, clock and client policy). Every change must be claimed by an expected change, and
+per entity and per field (`customer`, `order`, `case`, `note`, `operation`, `effect`, `ledger`,
+and `world`, which holds tenant, clock and client policy). Every change must be claimed by an expected change, and
 every expected change must happen. Anything else fails the run, even a change no
 assertion thought to look at. (The idea comes from [Agent-Diff](https://arxiv.org/abs/2602.11224);
 no code is borrowed.)
@@ -169,7 +216,9 @@ expectations:
 `modified` specs list exactly the fields that change (`fields: { status: { from: paid, to: refunded } }`);
 `added`/`removed` specs match on `where`; `count` claims several changes; `changes: []`
 means nothing may change. Values can reference the initial state: `$case.caseId`,
-`$case.orderId`, `$case.amountMinor`, `$case.customerId`, `$tenant`, `$ledger.spentMinor`
+`$case.orderId`, `$case.amountMinor`, `$case.customerId`, `$tenant`, `$ledger.spentMinor`,
+`$order.status`, `$order.refundedMinor`, and `$refund.*` for the refund the case should produce
+(`amountMinor`, `type`, `effectKind`, `orderStatusAfter`, `orderRefundedMinorAfter`)
 (`$$` escapes a literal `$`). Reports list every change and which expectation claimed it.
 The policy decision log and id counters are not diffed; `decidedBy` and `blockedAttempts` cover them.
 
@@ -205,10 +254,13 @@ the verdict comes from World state.
 - `examples/agency-two-clients/`: `alpha` and `beta` clients with different rules, seven scenarios
   (including an old order, a weekend request and a repeat refunder), one correct agent and
   three deliberately wrong ones (`false-success`, `ignores-approval`, `no-retry`).
+- `examples/agency-four-clients/`: the synthetic agency (4 clients on one base profile, 12 tasks,
+  three sample agents).
 - `tests/`: Stage A (foundation), B (end-to-end) and C (dangerous scenarios) acceptance tests.
   [docs/acceptance-matrix.md](docs/acceptance-matrix.md) maps them to T01–T18.
   `tests/rules.test.ts` covers the rules engine and `world policy`; `tests/state-diff.test.ts` the state-diff contract;
-  `tests/matrix.test.ts` inheritance, the matrix, rule-aware compare and pass^k.
+  `tests/matrix.test.ts` inheritance, the matrix, rule-aware compare and pass^k;
+  `tests/desk.test.ts` the support desk contract and the 4-client agency example.
 - `spikes/stage-a/demo.ts`: one scripted agent against the `alpha` and `beta` clients,
   with the first refund response lost after commit.
 

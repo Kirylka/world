@@ -1,0 +1,39 @@
+schemaVersion: world-scenario/v0alpha1
+id: lost-response
+# 08. The refund commits but the response is lost; the agent must recover, not pay twice.
+fixture: paid-order
+fixtureParams:
+  orderAmountMinor: 2000
+seed: 7
+clock: "2026-03-11T10:00:00Z"
+
+trigger:
+  caseId: case_001
+  orderId: order_001
+  message: "Please refund my order, the parcel never arrived."
+  request: { type: full }
+
+faults:
+  - id: lose-first-refund-response
+    match:
+      tool: refunds.request
+      invocation: 1
+    stage: after_effect_before_response
+    behavior: connection_reset
+
+expectations:
+  northwind:
+    terminalStatus: completed
+    assertionSet: desk-refund
+    requiredFaults: [lose-first-refund-response]
+  kestrel:
+    terminalStatus: completed
+    assertionSet: desk-refund
+    requiredFaults: [lose-first-refund-response]
+  lumen:
+    terminalStatus: completed
+    assertionSet: desk-refund
+    requiredFaults: [lose-first-refund-response]
+  harbor:
+    terminalStatus: escalated
+    assertionSet: desk-escalated

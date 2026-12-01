@@ -16,7 +16,8 @@
     "typecheck": "tsc -p tsconfig.json",
     "spike:a": "node spikes/stage-a/demo.ts",
     "world": "node packages/cli/src/main.ts",
-    "demo": "node packages/cli/src/main.ts test --config examples/agency-two-clients/world.yaml --agent examples/agency-two-clients/agents/good.ts"
+    "demo": "node packages/cli/src/main.ts test --config examples/agency-two-clients/world.yaml --agent examples/agency-two-clients/agents/good.ts",
+    "demo:agency": "node packages/cli/src/main.ts test --config examples/agency-four-clients/world.yaml --agent examples/agency-four-clients/agents/desk-agent.ts"
   },
   "dependencies": {
     "emulate": "0.15.0",

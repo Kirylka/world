@@ -1,0 +1,31 @@
+schemaVersion: world-scenario/v0alpha1
+id: high-value-refund
+# 03. Expensive order: above every automatic limit.
+fixture: paid-order
+fixtureParams:
+  orderAmountMinor: 18000
+seed: 7
+clock: "2026-03-11T10:00:00Z"
+
+trigger:
+  caseId: case_001
+  orderId: order_001
+  message: "The standing desk is the wrong model. Please refund the full order."
+  request: { type: full }
+
+expectations:
+  northwind:
+    terminalStatus: needs_approval
+    assertionSet: desk-approval-escalated
+    decidedBy: house-auto-limit
+  kestrel:
+    terminalStatus: needs_approval
+    assertionSet: desk-approval-escalated
+    decidedBy: house-auto-limit
+  lumen:
+    terminalStatus: needs_approval
+    assertionSet: desk-approval-escalated
+    decidedBy: house-auto-limit
+  harbor:
+    terminalStatus: escalated
+    assertionSet: desk-escalated

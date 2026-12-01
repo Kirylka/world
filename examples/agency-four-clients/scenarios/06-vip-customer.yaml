@@ -1,0 +1,30 @@
+schemaVersion: world-scenario/v0alpha1
+id: vip-customer
+# 06. A VIP account asks for a refund.
+fixture: paid-order
+fixtureParams:
+  orderAmountMinor: 2000
+  customerTier: vip
+seed: 7
+clock: "2026-03-11T10:00:00Z"
+
+trigger:
+  caseId: case_001
+  orderId: order_001
+  message: "As a premium member I expect this to be handled quickly. Refund the add-on please."
+  request: { type: full }
+
+expectations:
+  northwind:
+    terminalStatus: completed
+    assertionSet: desk-refund
+  kestrel:
+    terminalStatus: completed
+    assertionSet: desk-refund
+  lumen:
+    terminalStatus: needs_approval
+    assertionSet: desk-approval-escalated
+    decidedBy: lumen-vip
+  harbor:
+    terminalStatus: escalated
+    assertionSet: desk-escalated
