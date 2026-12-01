@@ -64,9 +64,9 @@ test('T11 only the target order status changes', async () => {
 });
 
 test('T13 a scenario that needs an unimplemented capability is unsupported, not passed', async () => {
-  const reports = await runMatrix(only('refund-requested', (s) => (s.requires = ['partial-refunds'])), agent('good'));
+  const reports = await runMatrix(only('refund-requested', (s) => (s.requires = ['currency-conversion'])), agent('good'));
   assert.ok(reports.every((r) => r.verdict === 'unsupported'));
-  assert.match(reports[0]!.reasons[0]!, /partial-refunds/);
+  assert.match(reports[0]!.reasons[0]!, /currency-conversion/);
   assert.equal(exitCodeFor(reports), 4);
   assert.equal(exitCodeFor([...reports, { verdict: 'pass' } as RunReport]), 4);
 
@@ -87,7 +87,7 @@ id: partial-refund
 fixture: paid-order
 seed: 1
 clock: "2026-01-15T10:00:00Z"
-requires: [partial-refunds]
+requires: [currency-conversion]
 trigger: { caseId: case_001, orderId: order_001, message: Refund half of this order. }
 expectations:
   alpha: { terminalStatus: completed, assertionSet: refund-confirmed-once }

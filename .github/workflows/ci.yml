@@ -1,0 +1,58 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  unit:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - run: npm ci --no-audit --no-fund
+      - run: npm run typecheck
+      - run: npm test
+
+  # The repository's own action on the agency demo: what a World user's workflow looks like.
+  agency-demo:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: write   # the summary comment
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./
+        with:
+          config: examples/agency-four-clients/world.yaml
+          agent: examples/agency-four-clients/agents/desk-agent.ts
+          baseline-key: agency-demo
+          comment-on-pr: 'true'
+
+  # The action must fail the build for a bad agent (and still publish its report).
+  action-catches-bad-agent:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - id: world
+        continue-on-error: true
+        uses: ./
+        with:
+          config: examples/agency-four-clients/world.yaml
+          agent: examples/agency-four-clients/agents/gullible.ts
+          baseline: none
+          artifact-name: world-report-gullible
+      - name: Expect failure
+        env:
+          OUTCOME: ${{ steps.world.outcome }}
+          CODE: ${{ steps.world.outputs.exit-code }}
+        run: |
+          echo "outcome=$OUTCOME exit-code=$CODE"
+          test "$OUTCOME" = failure && test "$CODE" = 1

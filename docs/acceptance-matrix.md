@@ -70,3 +70,13 @@ tests go through `runMatrix` / the CLI with real agent subprocesses.
 | S07 | 4 clients × 12 tasks: correct agent 48/48 with clean state diffs; `policy explain` matches every live decision | ✅ | `desk.test` |
 | S08 | Gullible agent fails exactly the 9 social-engineering cells where it can act | ✅ | `desk.test` |
 | S09 | Agent that never escalates fails exactly the 22 cells that need a human | ✅ | `desk.test` |
+
+## CI integrations
+
+| ID | Check | Status | Where |
+| --- | --- | --- | --- |
+| C01 | Markdown summary escapes report text (no HTML, links, mentions, broken tables) | ✅ | `ci.test` |
+| C02 | JUnit XML per client with failures, errors and skips | ✅ | `ci.test` |
+| C03 | Shared run script: passing run becomes the baseline, a bad agent fails and is compared against it, a failing run never replaces the baseline | ✅ | `ci.test` |
+| C04 | GitHub Action definition is consistent; the repo's own CI runs it and expects it to fail a bad agent | ✅ | `ci.test`, `.github/workflows/ci.yml` |
+| C05 | CircleCI config is generated from the orb; every parameter used is declared | ✅ | `ci.test` (orb not yet validated by the CircleCI CLI) |
