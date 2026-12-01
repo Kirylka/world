@@ -117,3 +117,13 @@ tests go through `runMatrix` / the CLI with real agent subprocesses.
 | U03 | With a wrong agent nothing passes the baseline, so nothing is killed, and that is reported | ✅ | `mutate.test` |
 | U04 | Rule coverage lists every client rule (no system rules) as decided, fired-only or never fired | ✅ | `mutate.test` |
 | U05 | `pirx coverage` reads a saved batch; `pirx mutate --min-score` exits 1 below the score | ✅ | `mutate.test` |
+
+## Flakiness and known failures
+
+| ID | Check | Status | Where |
+| --- | --- | --- | --- |
+| F01 | A cell is stable pass, stable fail or flaky; known, expired and now-passing entries give the right outcome and exit code | ✅ | `stability.test` |
+| F02 | Only errors and inconclusive runs are retried, up to the limit; a failure is never retried | ✅ | `stability.test` |
+| F03 | A flaky agent shows as flaky, with exactly one run per trial | ✅ | `stability.test` |
+| F04 | A known failure passes the build (JUnit: skipped); once fixed, the build fails until the entry goes; an expired entry stops counting | ✅ | `stability.test` |
+| F05 | knownFailing entries must name a real cell, an owner and an expiry date | ✅ | `stability.test` |

@@ -122,6 +122,31 @@ independent trials all pass, estimated as C(c,k)/C(n,k), the metric from
 [τ²-bench](https://github.com/sierra-research/tau2-bench); no code borrowed). A 90%-reliable
 agent looks fine at pass^1 and much worse at pass^5.
 
+Each cell is then a **stable pass**, a **stable fail** or **flaky** (some trials pass, some fail).
+Flaky cells show as `FLAKY 3/5` and fail the build. Only infrastructure trouble is retried: a
+trial that ends in an error or is inconclusive (exit codes 2 and 3) is rerun up to
+`execution.infraRetries` times (default 2, or `--infra-retries`). A failure is never retried,
+because retrying until it passes would hide exactly the flakiness a client will see. Retried runs
+are listed in the report.
+
+A failure someone already owns can be marked as known in `pirx.yaml`:
+
+```yaml
+knownFailing:
+  - client: beta
+    scenario: weekend-request
+    owner: kiryl
+    expires: "2027-01-31"      # required: known failures must expire
+    reason: agent ignores business hours, fix in progress
+    link: https://github.com/acme/agent/issues/42
+```
+
+While the entry is current, that cell's failures (or flakiness) show as `known-fail` and don't
+fail the build. JUnit marks them skipped, with the owner and the reason. When every trial of the
+cell passes, the build **fails** with "now passes: remove its knownFailing entry", so the entry
+can't quietly hide a future regression. After `expires`, the entry stops counting and its
+failures fail the build again. Entries must name a real client × scenario cell and an owner.
+
 ### In CI
 
 A GitHub Action (`uses: Kirylka/world@main`) and a CircleCI orb run `pirx test` and fail the build on a

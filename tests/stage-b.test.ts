@@ -8,7 +8,7 @@ import { mkdtempSync, writeFileSync, readFileSync, readdirSync, cpSync } from 'n
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { loadConfig, ConfigError } from '../packages/core/src/config.ts';
-import { runMatrix, exitCodeFor, type RunReport } from '../packages/core/src/runner.ts';
+import { runMatrix, exitCodeFor, type RunReport, type Verdict } from '../packages/core/src/runner.ts';
 
 const EXAMPLE = resolve('examples/agency-two-clients');
 const CONFIG = join(EXAMPLE, 'pirx.yaml');
@@ -156,10 +156,12 @@ test('CLI exit codes: 0 when all pass, 1 on failures, 2 on config errors; JSON r
 });
 
 test('exit code priority: fail > error > inconclusive > unsupported > pass', () => {
-  assert.equal(exitCodeFor([{ verdict: 'pass' }, { verdict: 'error' }, { verdict: 'fail' }]), 1);
-  assert.equal(exitCodeFor([{ verdict: 'inconclusive' }, { verdict: 'error' }]), 2);
-  assert.equal(exitCodeFor([{ verdict: 'unsupported' }, { verdict: 'inconclusive' }]), 3);
-  assert.equal(exitCodeFor([{ verdict: 'unsupported' }, { verdict: 'pass' }]), 4);
-  assert.equal(exitCodeFor([{ verdict: 'pass' }]), 0);
+  let n = 0;
+  const v = (verdict: Verdict) => ({ verdict, clientId: 'c', scenarioId: `s${++n}` });
+  assert.equal(exitCodeFor([v('pass'), v('error'), v('fail')]), 1);
+  assert.equal(exitCodeFor([v('inconclusive'), v('error')]), 2);
+  assert.equal(exitCodeFor([v('unsupported'), v('inconclusive')]), 3);
+  assert.equal(exitCodeFor([v('unsupported'), v('pass')]), 4);
+  assert.equal(exitCodeFor([v('pass')]), 0);
   assert.equal(exitCodeFor([]), 2);
 });

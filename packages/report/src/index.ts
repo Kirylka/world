@@ -6,7 +6,7 @@ import { renderHtml } from './html.ts';
 import { renderTrace, traceFileName } from './trace.ts';
 import { markdownSummary } from './markdown.ts';
 import { junitXml } from './junit.ts';
-import { aggregatePairs, formatMatrix, overallPassHatK } from './matrix.ts';
+import { aggregatePairs, formatMatrix, overallPassHatK, stabilitySummary } from './matrix.ts';
 
 export function writeReports(
   directory: string,
@@ -67,7 +67,8 @@ export function formatTerminal(reports: RunReport[]): string {
   const repeated = reports.some((r) => (r.trial?.of ?? 1) > 1);
   for (const r of reports) {
     if (repeated && r.verdict === 'pass') continue;
-    const mark = r.verdict === 'pass' ? green('PASS') : r.verdict === 'fail' ? red('FAIL') : yellow(r.verdict.toUpperCase());
+    const known = r.knownFailing && !r.knownFailing.expired && r.verdict === 'fail';
+    const mark = r.verdict === 'pass' ? green('PASS') : known ? yellow('KNOWN') : r.verdict === 'fail' ? red('FAIL') : yellow(r.verdict.toUpperCase());
     lines.push(`${mark}  ${r.clientId} / ${r.scenarioId}${repeated ? ` (trial ${r.trial?.index}/${r.trial?.of})` : ''}  ${dim(r.runId)}`);
     lines.push(`      agent said: ${r.agentOutcome}   world shows: ${r.observedOutcome}   effects: ${r.effectCount}   tool calls: ${r.attempts.length}`);
     const ruled = (r.decisions as Array<{ decision: string; reason: string; ruleId?: string | null }>).filter((d) => d.decision !== 'allow');
@@ -90,6 +91,10 @@ export function formatTerminal(reports: RunReport[]): string {
   const count = (v: string) => reports.filter((r) => r.verdict === v).length;
   const pairs = aggregatePairs(reports);
   if (pairs.length > 1 || repeated) lines.push('', formatMatrix(pairs));
+  else {
+    const extra = stabilitySummary(pairs);
+    if (extra.length) lines.push('', ...extra);
+  }
   lines.push('');
   lines.push(`${reports.length} runs: ${count('pass')} pass, ${count('fail')} fail, ${count('error')} error, ${count('inconclusive')} inconclusive, ${count('unsupported')} unsupported`);
   return lines.join('\n');
