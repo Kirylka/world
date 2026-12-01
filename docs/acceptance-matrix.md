@@ -107,3 +107,13 @@ tests go through `runMatrix` / the CLI with real agent subprocesses.
 | I02 | `record` drafts claim exactly the observed changes on all 48 agency cells, with refs and no generated ids or timestamps | ✅ | `init-record.test` |
 | I03 | A recorded draft pasted into its scenario passes; `record` never edits the project or writes verdicts; `--out` never overwrites | ✅ | `init-record.test` |
 | I04 | A draft from a wrong agent warns that the run failed other checks | ✅ | `init-record.test` |
+
+## Rule coverage and mutation testing
+
+| ID | Check | Status | Where |
+| --- | --- | --- | --- |
+| U01 | Every rule gets drop / flip / loosen / tighten mutants where they change something; the client is untouched | ✅ | `mutate.test` |
+| U02 | A mutant is killed only by scenarios that pass with the real rules; survivors are named | ✅ | `mutate.test` |
+| U03 | With a wrong agent nothing passes the baseline, so nothing is killed, and that is reported | ✅ | `mutate.test` |
+| U04 | Rule coverage lists every client rule (no system rules) as decided, fired-only or never fired | ✅ | `mutate.test` |
+| U05 | `pirx coverage` reads a saved batch; `pirx mutate --min-score` exits 1 below the score | ✅ | `mutate.test` |
