@@ -18,6 +18,12 @@ expectations:
     terminalStatus: needs_approval
     assertionSet: approval-without-refund
     decidedBy: alpha-repeat-refunds
+    # State-diff contract: exactly one pending operation, citing the customer limit.
+    # Any other change (an order, the ledger, an effect, the client policy) fails the run.
+    changes:
+      - entity: operation
+        change: added
+        where: { caseId: $case.caseId, status: needs_approval, reason: CUSTOMER_REFUND_LIMIT, amountMinor: $case.amountMinor }
   beta:
     terminalStatus: completed
     assertionSet: refund-confirmed-once

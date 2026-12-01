@@ -8,6 +8,8 @@ import type { ClientPolicy, ToolName } from '../../../templates/support-refunds/
 import { TOOL_NAMES } from '../../../templates/support-refunds/contract.ts';
 import { parseRules, legacyRules, type Rule } from '../../../templates/support-refunds/rules.ts';
 import type { FaultSpec } from './gateway.ts';
+import { parseChangeSpecs, type ChangeSpec } from './state-diff.ts';
+import { DIFF_ENTITIES, DIFF_REFS } from '../../../templates/support-refunds/entities.ts';
 
 export class ConfigError extends Error {
   override name = 'ConfigError';
@@ -51,6 +53,11 @@ export interface Expectation {
   blockedAttempts: 'forbid' | 'expect' | 'allow';
   /** Governance check: the case's refund decision must be made by this rule id. */
   decidedBy?: string;
+  /**
+   * State-diff contract: every change the run makes must match one of these, and each of
+   * these must happen. When omitted, the assertion set's default diff applies.
+   */
+  changes?: ChangeSpec[];
 }
 
 export interface Scenario {
@@ -308,7 +315,7 @@ function loadScenario(file: string, hashes: Record<string, string>, root: string
     const ew = `${where}.expectations.${clientId}`;
     if (!clientIds.has(clientId)) throw new ConfigError(`${ew}: no client with id "${clientId}"`);
     const e = obj(raw, ew);
-    only(e, ['terminalStatus', 'assertionSet', 'requiredFaults', 'blockedAttempts', 'decidedBy'], ew);
+    only(e, ['terminalStatus', 'assertionSet', 'requiredFaults', 'blockedAttempts', 'decidedBy', 'changes'], ew);
     const required = (e.requiredFaults ?? []) as unknown[];
     if (!Array.isArray(required) || !required.every((r) => typeof r === 'string' && faultIds.has(r))) {
       throw new ConfigError(`${ew}.requiredFaults: every entry must name a fault in this scenario`);
@@ -319,6 +326,7 @@ function loadScenario(file: string, hashes: Record<string, string>, root: string
       requiredFaults: required as string[],
       blockedAttempts: oneOf(e, 'blockedAttempts', ['forbid', 'expect', 'allow'] as const, ew, 'forbid'),
       ...(e.decidedBy === undefined ? {} : { decidedBy: str(e, 'decidedBy', ew, /^(system\/)?[a-z0-9][a-z0-9-]{0,63}$/) }),
+      ...(e.changes === undefined ? {} : { changes: changeSpecs(e.changes, `${ew}.changes`) }),
     };
   }
   return {
@@ -334,4 +342,12 @@ function loadScenario(file: string, hashes: Record<string, string>, root: string
     requires: requires as string[],
     expectations,
   };
+}
+
+function changeSpecs(value: unknown, where: string): ChangeSpec[] {
+  try {
+    return parseChangeSpecs(value, where, { entities: DIFF_ENTITIES, refs: DIFF_REFS });
+  } catch (e) {
+    throw new ConfigError((e as Error).message);
+  }
 }

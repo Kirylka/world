@@ -13,6 +13,9 @@ semantics:
   amountFromOrderState: true     # the agent cannot supply an amount
   currencies: [EUR]
   explainableDecisions: true     # every decision records ruleId and the per-rule trace
+stateDiff:                       # entities.ts
+  entities: [order, operation, effect, ledger, world]
+  notDiffed: [decisions, counters]   # audit log (decidedBy, blockedAttempts) and id bookkeeping
 rules:                           # client-configurable rule kinds (rules.ts)
   - amount-limit
   - budget-cap

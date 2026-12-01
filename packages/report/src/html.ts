@@ -57,6 +57,25 @@ function run(r: RunReport, i: number): string {
   ${r.reasons.length ? `<ul class="reasons">${r.reasons.map((x) => `<li>${e(x)}</li>`).join('')}</ul>` : ''}
   <h3>Assertions</h3>
   ${table(['Check', 'Status', 'Expected', 'Actual'], r.assertions.map((a) => [a.id, new Trusted(badge(a.status === 'pass' ? 'pass' : 'fail')), a.expected, a.actual]))}
+  <h3>State diff (every change between the start and the end of the run)</h3>
+  ${
+    r.stateDiff
+      ? `<p class="muted">Expected changes from ${e(r.stateDiff.specSource === 'scenario' ? 'the scenario' : `assertion set ${r.expected.assertionSet}`)}. Any change nobody expected fails the run.</p>` +
+        table(
+          ['Entity', 'Id', 'Change', 'Fields', 'Expected?'],
+          [
+            ...r.stateDiff.changes.map((c) => [
+              c.entity,
+              c.id,
+              c.change,
+              c.change === 'modified' ? Object.fromEntries(Object.entries(c.fields).map(([k, f]) => [k, `${JSON.stringify(f.from)} -> ${JSON.stringify(f.to)}`])) : Object.fromEntries(Object.entries(c.fields).map(([k, f]) => [k, c.change === 'added' ? f.to : f.from])),
+              new Trusted(c.matchedBy === null ? badge('fail') + ' unexpected' : `${badge('pass')} expected change #${c.matchedBy + 1}`),
+            ]),
+            ...r.stateDiff.missing.map((m) => [m.entity, '', m.change, (r.stateDiff!.specs as unknown[])[m.spec], new Trusted(`${badge('fail')} missing (found ${m.found} of ${m.wanted})`)]),
+          ],
+        )
+      : '<p class="muted">Not computed.</p>'
+  }
   <h3>Effects (what actually changed)</h3>
   ${table(['Effect', 'Operation', 'Kind', 'Target', 'Before', 'After', 'Amount (minor)'], effects.map((x) => [x.id, x.operationId, x.kind, x.target.id, x.before, x.after, String(x.amountMinor)]))}
   <h3>Attempts (what the agent tried)</h3>

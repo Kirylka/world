@@ -8,6 +8,8 @@ import { dirname, resolve } from 'node:path';
 import { createWorld } from './world.ts';
 import { runAgent } from './agent-adapter.ts';
 import { assertionSets, observedOutcome, type AssertionResult } from './assertions.ts';
+import { checkDiff, describeDiffProblems, diffSnapshots, resolveSpec, type DiffResult } from './state-diff.ts';
+import { DEFAULT_CHANGES, diffRefs, snapshotEntities } from '../../../templates/support-refunds/entities.ts';
 import { sha256, type ClientProfile, type Scenario, type WorldConfig } from './config.ts';
 import { EMULATE_VERSION } from '../../backend-emulate/src/index.ts';
 import { CONTRACT_VERSION, type SupportRefundsState } from '../../../templates/support-refunds/contract.ts';
@@ -49,6 +51,8 @@ export interface RunReport {
   attempts: unknown[];
   /** Attempts stopped by policy or the gateway, shown apart from effects (brief §12.4). */
   blockedAttempts: unknown[];
+  /** State-diff contract: actual changes, which expected change claimed each, and what's missing. */
+  stateDiff: (DiffResult & { specSource: 'scenario' | 'assertion-set'; specs: unknown[] }) | null;
   faults: unknown[];
   assertions: AssertionResult[];
   durationMs: number;
@@ -57,7 +61,7 @@ export interface RunReport {
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../../..');
 const RUNNER_VERSION = (JSON.parse(readFileSync(resolve(ROOT, 'package.json'), 'utf8')) as { version: string }).version;
-const TEMPLATE_FILES = ['templates/support-refunds/contract.ts', 'templates/support-refunds/rules.ts', 'templates/support-refunds/policy.ts', 'templates/support-refunds/emulator.ts', 'templates/support-refunds/fixtures.ts'];
+const TEMPLATE_FILES = ['templates/support-refunds/contract.ts', 'templates/support-refunds/rules.ts', 'templates/support-refunds/policy.ts', 'templates/support-refunds/emulator.ts', 'templates/support-refunds/fixtures.ts', 'templates/support-refunds/entities.ts'];
 
 /** What the template's coverage manifest says is implemented (brief §19). */
 const MANIFEST = parse(readFileSync(resolve(ROOT, 'templates/support-refunds/manifest.yaml'), 'utf8')) as {
@@ -200,8 +204,23 @@ async function runOne(
     ];
     const blocked = blockedAttempts(final.decisions, attempts);
 
+    // State-diff contract: every change must be expected, every expected change must happen.
+    const specSource = expectation.changes ? 'scenario' : 'assertion-set';
+    const specs = (expectation.changes ?? DEFAULT_CHANGES[expectation.assertionSet] ?? []).map((s) =>
+      resolveSpec(s, diffRefs(initial, scenario.trigger.caseId, scenario.trigger.orderId)),
+    );
+    const diff = checkDiff(diffSnapshots(snapshotEntities(initial), snapshotEntities(final)), specs);
+    const diffProblems = describeDiffProblems(diff, specs);
+
     const assertions: AssertionResult[] = [
       ...assertionSet(input),
+      {
+        id: 'state-diff',
+        status: diff.ok ? 'pass' : 'fail',
+        expected: specs,
+        actual: { unexpected: diff.unexpected.length, missing: diff.missing.length },
+        ...(diff.ok ? {} : { message: diffProblems }),
+      },
       ...deliveries.map((d): AssertionResult => ({
         id: deliveries.length > 1 ? `agent-terminal-status:delivery-${d.delivery}` : 'agent-terminal-status',
         status: (d.claim?.status ?? 'unresolved') === expectation.terminalStatus ? 'pass' : 'fail',
@@ -222,7 +241,7 @@ async function runOne(
     ];
 
     const failed = assertions.filter((a) => a.status === 'fail');
-    const reasons = failed.map((a) => `${a.id}: expected ${JSON.stringify(a.expected)}, got ${JSON.stringify(a.actual)}`);
+    const reasons = failed.flatMap((a) => (a.message ? a.message.map((m) => `${a.id}: ${m}`) : [`${a.id}: expected ${JSON.stringify(a.expected)}, got ${JSON.stringify(a.actual)}`]));
     for (const d of deliveries) {
       if (d.problem) reasons.push(`agent${deliveries.length > 1 ? ` delivery ${d.delivery}` : ''}: ${d.problem}${d.exitCode !== null ? ` (exit ${d.exitCode})` : ''}`);
     }
@@ -246,6 +265,7 @@ async function runOne(
       decisions: final.decisions,
       attempts,
       blockedAttempts: blocked,
+      stateDiff: { specSource, specs, ...diff },
       faults,
       assertions,
       durationMs: Math.round(performance.now() - started),
@@ -325,6 +345,7 @@ function empty() {
     decisions: [],
     attempts: [],
     blockedAttempts: [],
+    stateDiff: null,
     deliveries: [],
     faults: [],
     assertions: [],

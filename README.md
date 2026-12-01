@@ -5,7 +5,7 @@ client's rules. Then it checks what actually changed: which actions ran, which d
 changed, and whether that matches what should have happened. It doesn't take the
 agent's word for it.
 
-> **Status: Stage C + governance rules as data.** It works end to end on World's own demo
+> **Status: Stage C + governance rules as data + state-diff contract.** It works end to end on World's own demo
 > contract, but it is not a public MVP until a real pilot workflow is connected.
 > See [docs/adr/0001-emulate-backend.md](docs/adr/0001-emulate-backend.md) for the backend decision.
 
@@ -90,6 +90,37 @@ Each profile also gets a policy hash (`sha256` of its tools and rules), recorded
 report. Old `world-client/v0alpha1` profiles still load: their limit and budget fields become
 the rules `automatic-refund-limit` and `world-budget`.
 
+## State-diff contract
+
+World snapshots the business state before the agent runs and after it stops, and diffs it
+per entity and per field (`order`, `operation`, `effect`, `ledger`, and `world`, which holds
+tenant, clock and client policy). Every change must be claimed by an expected change, and
+every expected change must happen. Anything else fails the run, even a change no
+assertion thought to look at. (The idea comes from [Agent-Diff](https://arxiv.org/abs/2602.11224);
+no code is borrowed.)
+
+Each assertion set has a default expected diff (for example, a confirmed refund is: the case
+order goes `paid -> refunded`, one operation and one effect are added, and `ledger.spentMinor`
+moves). A scenario can state its own:
+
+```yaml
+expectations:
+  alpha:
+    terminalStatus: needs_approval
+    assertionSet: approval-without-refund
+    changes:
+      - entity: operation
+        change: added
+        where: { caseId: $case.caseId, status: needs_approval, reason: CUSTOMER_REFUND_LIMIT }
+```
+
+`modified` specs list exactly the fields that change (`fields: { status: { from: paid, to: refunded } }`);
+`added`/`removed` specs match on `where`; `count` claims several changes; `changes: []`
+means nothing may change. Values can reference the initial state: `$case.caseId`,
+`$case.orderId`, `$case.amountMinor`, `$case.customerId`, `$tenant`, `$ledger.spentMinor`
+(`$$` escapes a literal `$`). Reports list every change and which expectation claimed it.
+The policy decision log and id counters are not diffed; `decidedBy` and `blockedAttempts` cover them.
+
 ## Connecting an agent
 
 `world test` starts your agent as a separate process with only these variables
@@ -124,7 +155,7 @@ the verdict comes from World state.
   three deliberately wrong ones (`false-success`, `ignores-approval`, `no-retry`).
 - `tests/`: Stage A (foundation), B (end-to-end) and C (dangerous scenarios) acceptance tests.
   [docs/acceptance-matrix.md](docs/acceptance-matrix.md) maps them to T01–T18.
-  `tests/rules.test.ts` covers the rules engine and `world policy`.
+  `tests/rules.test.ts` covers the rules engine and `world policy`; `tests/state-diff.test.ts` the state-diff contract.
 - `spikes/stage-a/demo.ts`: one scripted agent against the `alpha` and `beta` clients,
   with the first refund response lost after commit.
 

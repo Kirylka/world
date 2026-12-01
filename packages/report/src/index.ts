@@ -63,6 +63,11 @@ export function formatTerminal(reports: RunReport[]): string {
       const first = blocked.slice(0, 3).map((b) => `${b.tool} ${b.reason}`).join(', ');
       lines.push(`      blocked attempts: ${blocked.length} (${first}${blocked.length > 3 ? ', …' : ''})`);
     }
+    if (r.stateDiff) {
+      const d = r.stateDiff;
+      const touched = d.changes.map((c) => `${c.entity} ${c.change}`);
+      lines.push(`      state diff: ${d.changes.length === 0 ? 'no changes' : `${d.changes.length} change${d.changes.length === 1 ? '' : 's'} (${touched.join(', ')})`}${d.ok ? ', all expected' : `, ${d.unexpected.length} unexpected, ${d.missing.length} missing`}`);
+    }
     const resets = (r.attempts as Array<{ delivery: string }>).filter((a) => a.delivery === 'connection_reset').length;
     const faults = (r.faults as Array<{ id: string; status: string }>).map((f) => `${f.id}=${f.status}`);
     if (faults.length) lines.push(`      faults: ${faults.join(', ')}${resets ? ` (${resets} connection reset)` : ''}`);
