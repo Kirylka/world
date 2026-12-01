@@ -25,18 +25,20 @@ export async function runAgent(opts: {
   timeoutMs: number;
   passEnv: string[];
 }): Promise<AgentRun> {
-  const dir = mkdtempSync(join(tmpdir(), 'world-agent-'));
+  const dir = mkdtempSync(join(tmpdir(), 'pirx-agent-'));
   const resultPath = join(dir, 'result.json');
   const agent = resolve(opts.agent);
   const viaNode = ['.ts', '.js', '.mjs', '.cjs'].includes(extname(agent));
 
-  const env: Record<string, string> = {
-    WORLD_TOOLS_URL: opts.toolsUrl,
-    WORLD_SESSION_TOKEN: opts.token,
-    WORLD_TASK: JSON.stringify(opts.task),
-    WORLD_RESULT_PATH: resultPath,
-    NODE_NO_WARNINGS: '1',
+  const protocol = {
+    TOOLS_URL: opts.toolsUrl,
+    SESSION_TOKEN: opts.token,
+    TASK: JSON.stringify(opts.task),
+    RESULT_PATH: resultPath,
   };
+  const env: Record<string, string> = { NODE_NO_WARNINGS: '1' };
+  // PIRX_* is the protocol; WORLD_* is the same, kept for agents written before the rename.
+  for (const [k, v] of Object.entries(protocol)) env[`PIRX_${k}`] = env[`WORLD_${k}`] = v;
   if (process.env.PATH) env.PATH = process.env.PATH;
   for (const name of opts.passEnv) if (process.env[name] !== undefined) env[name] = process.env[name]!;
 

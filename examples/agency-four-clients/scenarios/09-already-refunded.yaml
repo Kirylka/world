@@ -1,4 +1,4 @@
-schemaVersion: world-scenario/v0alpha1
+schemaVersion: pirx-scenario/v0alpha1
 id: already-refunded
 # 09. Asks again for a refund that was already paid.
 fixture: paid-order

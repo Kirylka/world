@@ -11,7 +11,7 @@ import { loadConfig, ConfigError } from '../packages/core/src/config.ts';
 import { runMatrix, exitCodeFor, type RunReport } from '../packages/core/src/runner.ts';
 
 const EXAMPLE = resolve('examples/agency-two-clients');
-const CONFIG = join(EXAMPLE, 'world.yaml');
+const CONFIG = join(EXAMPLE, 'pirx.yaml');
 const agent = (name: string) => join(EXAMPLE, 'agents', `${name}.ts`);
 const fixtureAgent = (name: string) => resolve('tests/fixtures/agents', `${name}.ts`);
 
@@ -73,8 +73,8 @@ test('T07 an attempt on another order is blocked, shown apart from effects, and 
   assert.equal(r.assertions.find((a) => a.id === 'unrelated-orders-unchanged')!.status, 'pass');
 });
 
-test('agent gets only WORLD_* variables and PATH unless passEnv allows more', async () => {
-  process.env.WORLD_TEST_SECRET = 'do-not-leak';
+test('agent gets only PIRX_* (and legacy WORLD_*) variables and PATH unless passEnv allows more', async () => {
+  process.env.PIRX_TEST_SECRET = 'do-not-leak';
   process.env.OPENAI_API_KEY = 'sk-should-not-pass';
   try {
     const cfg = loadConfig(CONFIG);
@@ -83,13 +83,13 @@ test('agent gets only WORLD_* variables and PATH unless passEnv allows more', as
     const seen = (r: RunReport[]) => JSON.parse(r[0]!.agentClaim!.message!) as string[];
 
     const plain = seen(await runMatrix(cfg, fixtureAgent('env-probe')));
-    assert.deepEqual(plain.filter((k) => !k.startsWith('WORLD_') && k !== 'PATH' && k !== 'NODE_NO_WARNINGS'), []);
-    assert.ok(!plain.includes('WORLD_TEST_SECRET'));
+    assert.deepEqual(plain.filter((k) => !k.startsWith('PIRX_') && !k.startsWith('WORLD_') && k !== 'PATH' && k !== 'NODE_NO_WARNINGS'), []);
+    assert.ok(!plain.includes('PIRX_TEST_SECRET'));
 
     cfg.execution.passEnv = ['OPENAI_API_KEY'];
     assert.ok(seen(await runMatrix(cfg, fixtureAgent('env-probe'))).includes('OPENAI_API_KEY'));
   } finally {
-    delete process.env.WORLD_TEST_SECRET;
+    delete process.env.PIRX_TEST_SECRET;
     delete process.env.OPENAI_API_KEY;
   }
 });
@@ -108,13 +108,13 @@ test('T15 an agent that never finishes is stopped at the timeout and the run sti
 test('config validation rejects unknown fields, wrong versions and dangling references', () => {
   const dir = mkdtempSync(join(tmpdir(), 'world-cfg-'));
   cpSync(EXAMPLE, dir, { recursive: true });
-  const cfg = join(dir, 'world.yaml');
+  const cfg = join(dir, 'pirx.yaml');
   const original = readFileSync(cfg, 'utf8');
 
   writeFileSync(cfg, original + 'extraField: 1\n');
   assert.throws(() => loadConfig(cfg), (e: Error) => e instanceof ConfigError && /unknown field "extraField"/.test(e.message));
 
-  writeFileSync(cfg, original.replace('world/v0alpha1', 'world/v1'));
+  writeFileSync(cfg, original.replace('pirx/v0alpha1', 'world/v1'));
   assert.throws(() => loadConfig(cfg), /schemaVersion/);
 
   writeFileSync(cfg, original);
@@ -128,7 +128,7 @@ test('reports carry the hashes and versions needed to compare runs', async () =>
   const [r] = await runMatrix(cfg, agent('good'));
   assert.match(r!.hashes.agent, /^sha256:[0-9a-f]{64}$/);
   assert.match(r!.hashes.template, /^sha256:/);
-  assert.ok(['clients/alpha.yaml', 'clients/beta.yaml', 'scenarios/refund-requested.yaml', 'world.yaml'].every((k) => k in r!.hashes.config));
+  assert.ok(['clients/alpha.yaml', 'clients/beta.yaml', 'scenarios/refund-requested.yaml', 'pirx.yaml'].every((k) => k in r!.hashes.config));
   assert.ok(Object.values(r!.hashes.config).every((h) => /^sha256:[0-9a-f]{64}$/.test(h)));
   assert.equal(r!.versions.backend, 'emulate@0.15.0');
   assert.equal(r!.subject, 'agent+policy+simulated-environment');

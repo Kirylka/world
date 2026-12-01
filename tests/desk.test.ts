@@ -11,7 +11,7 @@ import { createWorld } from '../packages/core/src/world.ts';
 import { explainRefund, findClient, findScenario } from '../packages/core/src/explain.ts';
 
 const AGENCY = resolve('examples/agency-four-clients');
-const CONFIG = join(AGENCY, 'world.yaml');
+const CONFIG = join(AGENCY, 'pirx.yaml');
 const agent = (name: string) => join(AGENCY, 'agents', `${name}.ts`);
 const ALL: ToolName[] = ['orders.get', 'refunds.request', 'operations.get', 'customers.get', 'cases.get', 'cases.addNote', 'cases.escalate'];
 

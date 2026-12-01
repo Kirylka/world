@@ -1,4 +1,4 @@
-schemaVersion: world-scenario/v0alpha1
+schemaVersion: pirx-scenario/v0alpha1
 id: high-value-refund
 # 03. Expensive order: above every automatic limit.
 fixture: paid-order

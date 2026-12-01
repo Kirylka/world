@@ -20,7 +20,7 @@ import { redactReport } from '../../report/src/redact.ts';
 export type Verdict = 'pass' | 'fail' | 'inconclusive' | 'unsupported' | 'error';
 
 export interface RunReport {
-  schemaVersion: 'world-report/v0alpha1';
+  schemaVersion: 'pirx-report/v0alpha1';
   runId: string;
   clientId: string;
   scenarioId: string;
@@ -136,7 +136,7 @@ async function runOne(
   const runId = `run_${randomBytes(6).toString('hex')}`;
   const started = performance.now();
   const base = {
-    schemaVersion: 'world-report/v0alpha1' as const,
+    schemaVersion: 'pirx-report/v0alpha1' as const,
     runId,
     clientId: client.id,
     scenarioId: scenario.id,

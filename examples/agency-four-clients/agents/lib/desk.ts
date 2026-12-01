@@ -1,5 +1,5 @@
 // A scripted support-desk agent, standing in for the LLM agent an agency would run.
-// The variants below differ only in the habits World is meant to catch.
+// The variants below differ only in the habits Pirx is meant to catch.
 import { task, tools, listTools, reportResult, ToolError } from '../../../../packages/sdk/src/index.ts';
 
 export interface Habits {

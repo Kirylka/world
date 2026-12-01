@@ -1,5 +1,5 @@
 // Generates .circleci/config.yml for this repository: the orb inlined (so it runs before the
-// orb is published) plus World's own unit tests. `node integrations/circleci/build-config.ts`.
+// orb is published) plus Pirx's own unit tests. `node integrations/circleci/build-config.ts`.
 // tests/ci.test.ts fails if the committed config drifts from the orb.
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { resolve, dirname } from 'node:path';
@@ -13,7 +13,7 @@ export function buildConfig(): string {
   const { version: _v, examples: _e, display: _d, ...inline } = orb;
   const config = {
     version: 2.1,
-    orbs: { world: inline },
+    orbs: { pirx: inline },
     jobs: {
       unit: {
         docker: [{ image: 'node:24' }],
@@ -21,14 +21,14 @@ export function buildConfig(): string {
       },
     },
     workflows: {
-      world: {
+      pirx: {
         jobs: [
           'unit',
           {
-            'world/test': {
+            'pirx/test': {
               name: 'agency-demo',
-              'world-path': '.',
-              config: 'examples/agency-four-clients/world.yaml',
+              'pirx-path': '.',
+              config: 'examples/agency-four-clients/pirx.yaml',
               agent: 'examples/agency-four-clients/agents/desk-agent.ts',
               'baseline-key': 'agency-demo',
             },

@@ -48,7 +48,7 @@ export interface RuleTrace {
   kind: Rule['kind'];
   fired: boolean;
   effect?: Effect;
-  /** The exact facts this rule compared, for the report and `world policy explain`. */
+  /** The exact facts this rule compared, for the report and `pirx policy explain`. */
   observed: Record<string, unknown>;
 }
 

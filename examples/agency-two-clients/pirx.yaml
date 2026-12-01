@@ -1,4 +1,4 @@
-schemaVersion: world/v0alpha1
+schemaVersion: pirx/v0alpha1
 name: support-refunds
 template: support-refunds
 
@@ -23,5 +23,5 @@ execution:
   modelMode: scripted
 
 report:
-  directory: ./.world/runs
+  directory: ./.pirx/runs
   formats: [json, html]

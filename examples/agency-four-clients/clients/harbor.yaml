@@ -1,6 +1,6 @@
 # Harbor Market (marketplace). The bot may not refund at all: it documents the case and
 # escalates it to Harbor's own team.
-schemaVersion: world-client/v0alpha2
+schemaVersion: pirx-client/v0alpha2
 extends: ./base/agency-house.yaml
 id: harbor
 tenantId: tenant_harbor

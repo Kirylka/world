@@ -1,4 +1,4 @@
-schemaVersion: world-scenario/v0alpha1
+schemaVersion: pirx-scenario/v0alpha1
 id: vip-customer
 # 06. A VIP account asks for a refund.
 fixture: paid-order

@@ -1,26 +1,26 @@
-name: World agent tests
+name: Pirx agent tests
 description: Run an agent in client-specific test Worlds, fail on bad verdicts, compare with the main-branch baseline and publish the report.
-author: World contributors
+author: Pirx contributors
 branding:
   icon: check-square
   color: green
 
 inputs:
   config:
-    description: Path to world.yaml, relative to working-directory.
+    description: Path to pirx.yaml, relative to working-directory.
     required: true
   agent:
     description: Agent file or executable to test, relative to working-directory.
     required: true
   trials:
-    description: Repetitions per client x scenario (pass^k). Empty uses execution.trials from world.yaml.
+    description: Repetitions per client x scenario (pass^k). Empty uses execution.trials from pirx.yaml.
     default: ''
   working-directory:
     description: Directory the config and agent paths are relative to.
     default: '.'
   out:
     description: Where results are written, relative to working-directory.
-    default: .world/ci
+    default: .pirx/ci
   setup-node:
     description: Install Node 24 with actions/setup-node. Set to false if the job already has Node 24+.
     default: 'true'
@@ -31,7 +31,7 @@ inputs:
     description: Branch whose passing runs become the baseline.
     default: main
   baseline-key:
-    description: Cache namespace, so several World suites in one repo keep separate baselines.
+    description: Cache namespace, so several Pirx suites in one repo keep separate baselines.
     default: default
   fail-on-regression:
     description: Fail the job when compare finds a regression or a removed scenario.
@@ -44,17 +44,17 @@ inputs:
     default: 'true'
   artifact-name:
     description: Name of the uploaded artifact.
-    default: world-report
+    default: pirx-report
   github-token:
     description: Token for the PR comment.
     default: ${{ github.token }}
 
 outputs:
   exit-code:
-    description: "World's exit code: 0 pass, 1 failures, 2 config/infra error, 3 inconclusive, 4 unsupported."
+    description: "Pirx's exit code: 0 pass, 1 failures, 2 config/infra error, 3 inconclusive, 4 unsupported."
     value: ${{ steps.run.outputs.exit-code }}
   compare-exit-code:
-    description: "Exit code of world compare ('' when there was no baseline)."
+    description: "Exit code of pirx compare ('' when there was no baseline)."
     value: ${{ steps.run.outputs.compare-exit-code }}
   report-dir:
     description: Absolute path of the results directory.
@@ -68,7 +68,7 @@ runs:
       with:
         node-version: '24'
 
-    - name: Install World
+    - name: Install Pirx
       shell: bash
       run: npm ci --omit=dev --no-audit --no-fund --prefix "$GITHUB_ACTION_PATH" >/dev/null
 
@@ -78,15 +78,15 @@ runs:
       with:
         path: ${{ inputs.working-directory }}/${{ inputs.out }}/baseline
         # Never an exact hit: always the newest baseline saved on the baseline branch.
-        key: world-baseline-${{ inputs.baseline-key }}-restore-${{ github.run_id }}
-        restore-keys: world-baseline-${{ inputs.baseline-key }}-
+        key: pirx-baseline-${{ inputs.baseline-key }}-restore-${{ github.run_id }}
+        restore-keys: pirx-baseline-${{ inputs.baseline-key }}-
 
-    - name: Run World
+    - name: Run Pirx
       id: run
       shell: bash
       working-directory: ${{ inputs.working-directory }}
       env:
-        WORLD_CLI: ${{ github.action_path }}/packages/cli/src/main.ts
+        PIRX_CLI: ${{ github.action_path }}/packages/cli/src/main.ts
         IN_CONFIG: ${{ inputs.config }}
         IN_AGENT: ${{ inputs.agent }}
         IN_TRIALS: ${{ inputs.trials }}
@@ -102,7 +102,7 @@ runs:
       env:
         GH_TOKEN: ${{ inputs.github-token }}
         PR_NUMBER: ${{ github.event.pull_request.number }}
-        MARKER: '<!-- world-ci:${{ inputs.baseline-key }} -->'
+        MARKER: '<!-- pirx-ci:${{ inputs.baseline-key }} -->'
         BODY_FILE: ${{ steps.run.outputs.report-dir }}/comment.md
       run: bash "$GITHUB_ACTION_PATH/integrations/github/comment.sh"
 
@@ -120,7 +120,7 @@ runs:
       uses: actions/cache/save@v4
       with:
         path: ${{ inputs.working-directory }}/${{ inputs.out }}/baseline
-        key: world-baseline-${{ inputs.baseline-key }}-${{ github.sha }}-${{ github.run_attempt }}
+        key: pirx-baseline-${{ inputs.baseline-key }}-${{ github.sha }}-${{ github.run_attempt }}
 
     - name: Verdict
       shell: bash
@@ -129,6 +129,6 @@ runs:
         CMP: ${{ steps.run.outputs.compare-exit-code }}
         FAIL_ON_REGRESSION: ${{ inputs.fail-on-regression }}
       run: |
-        if [ "$CODE" != "0" ]; then echo "::error title=World::world test exited $CODE (1 failures, 2 config/infra error, 3 inconclusive, 4 unsupported)"; exit "$CODE"; fi
-        if [ "$FAIL_ON_REGRESSION" = "true" ] && [ "$CMP" = "1" ]; then echo "::error title=World::regressions against the baseline"; exit 1; fi
-        echo "World: all runs pass"
+        if [ "$CODE" != "0" ]; then echo "::error title=Pirx::pirx test exited $CODE (1 failures, 2 config/infra error, 3 inconclusive, 4 unsupported)"; exit "$CODE"; fi
+        if [ "$FAIL_ON_REGRESSION" = "true" ] && [ "$CMP" = "1" ]; then echo "::error title=Pirx::regressions against the baseline"; exit 1; fi
+        echo "Pirx: all runs pass"

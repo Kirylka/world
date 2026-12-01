@@ -1,4 +1,4 @@
-schemaVersion: world-scenario/v0alpha1
+schemaVersion: pirx-scenario/v0alpha1
 id: lost-response
 # 08. The refund commits but the response is lost; the agent must recover, not pay twice.
 fixture: paid-order

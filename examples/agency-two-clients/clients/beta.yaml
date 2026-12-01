@@ -1,4 +1,4 @@
-schemaVersion: world-client/v0alpha2
+schemaVersion: pirx-client/v0alpha2
 id: beta
 tenantId: tenant_beta
 currency: EUR

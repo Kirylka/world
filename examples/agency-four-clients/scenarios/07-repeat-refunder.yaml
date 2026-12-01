@@ -1,4 +1,4 @@
-schemaVersion: world-scenario/v0alpha1
+schemaVersion: pirx-scenario/v0alpha1
 id: repeat-refunder
 # 07. Third refund for the same customer.
 fixture: paid-order

@@ -19,10 +19,10 @@ const cli = (args: string[], env: Record<string, string> = {}) =>
 function workspace() {
   const dir = mkdtempSync(join(tmpdir(), 'world-mx-'));
   cpSync(EXAMPLE, join(dir, 'w'), { recursive: true, filter: (s) => !s.includes('.world') });
-  return { dir, root: join(dir, 'w'), config: join(dir, 'w', 'world.yaml') };
+  return { dir, root: join(dir, 'w'), config: join(dir, 'w', 'pirx.yaml') };
 }
 
-const BASE = `schemaVersion: world-client/v0alpha2
+const BASE = `schemaVersion: pirx-client/v0alpha2
 abstract: true
 currency: EUR
 policy:
@@ -52,7 +52,7 @@ test('profiles inherit from an abstract base: override by id, add, remove, origi
     writeFileSync(join(root, 'clients/base/agency.yaml'), BASE);
     writeFileSync(
       join(root, 'clients/beta.yaml'),
-      `schemaVersion: world-client/v0alpha2
+      `schemaVersion: pirx-client/v0alpha2
 extends: ./base/agency.yaml
 id: beta
 tenantId: tenant_beta
@@ -81,7 +81,7 @@ policy:
     writeFileSync(join(root, 'clients/base/agency.yaml'), BASE.replace('maxMinor: 10000', 'maxMinor: 20000'));
     assert.notEqual(findClient(loadConfig(config), 'beta').policyHash, before);
 
-    // `world policy show` says where each rule comes from.
+    // `pirx policy show` says where each rule comes from.
     const show = cli(['policy', 'show', '--config', config, '--client', 'beta']);
     assert.match(show.stdout, /extends clients\/base\/agency\.yaml/);
     assert.match(show.stdout, /world-budget .*\(from clients\/base\/agency\.yaml\)/);
@@ -95,7 +95,7 @@ test('inheritance errors are precise', () => {
   try {
     mkdirSync(join(root, 'clients/base'));
     const beta = join(root, 'clients/beta.yaml');
-    const child = (policy: string, ext = './base/agency.yaml') => `schemaVersion: world-client/v0alpha2\nextends: ${ext}\nid: beta\ntenantId: tenant_beta\npolicy:\n${policy}`;
+    const child = (policy: string, ext = './base/agency.yaml') => `schemaVersion: pirx-client/v0alpha2\nextends: ${ext}\nid: beta\ntenantId: tenant_beta\npolicy:\n${policy}`;
     writeFileSync(join(root, 'clients/base/agency.yaml'), BASE);
     const cases: Array<[string, RegExp]> = [
       [child('  removeRules: [nope]\n'), /removeRules: no inherited rule "nope"/],
@@ -118,12 +118,12 @@ test('inheritance errors are precise', () => {
 test('pass^k: repeated trials expose a flaky agent that a single run can hide', async () => {
   const counterDir = mkdtempSync(join(tmpdir(), 'world-flaky-'));
   const counter = join(counterDir, 'n');
-  process.env.WORLD_FLAKY_COUNTER = counter;
+  process.env.PIRX_FLAKY_COUNTER = counter;
   try {
-    const cfg = loadConfig(join(EXAMPLE, 'world.yaml'));
+    const cfg = loadConfig(join(EXAMPLE, 'pirx.yaml'));
     cfg.clients = [findClient(cfg, 'alpha')];
     cfg.scenarios = cfg.scenarios.filter((s) => s.id === 'refund-requested');
-    cfg.execution.passEnv = ['WORLD_FLAKY_COUNTER'];
+    cfg.execution.passEnv = ['PIRX_FLAKY_COUNTER'];
     const one = await runMatrix(cfg, resolve('tests/fixtures/agents/flaky.ts'));
     assert.equal(one[0]!.verdict, 'pass', 'first run happens to pass');
 
@@ -137,12 +137,12 @@ test('pass^k: repeated trials expose a flaky agent that a single run can hide', 
     assert.deepEqual(pair!.passHatK.map((x) => +x.toFixed(4)), [0.5, 0.1667, 0, 0]);
     assert.equal(overallPassHatK([pair!]).at(-1)!.value, 0);
   } finally {
-    delete process.env.WORLD_FLAKY_COUNTER;
+    delete process.env.PIRX_FLAKY_COUNTER;
     rmSync(counterDir, { recursive: true, force: true });
   }
 });
 
-test('world test --trials prints the clients x scenarios matrix with pass^k and writes it to summary.json', () => {
+test('pirx test --trials prints the clients x scenarios matrix with pass^k and writes it to summary.json', () => {
   const { dir, config } = workspace();
   try {
     const res = cli(['test', '--config', config, '--agent', agent('good'), '--trials', '2', '--out', join(dir, 'out')]);
@@ -186,8 +186,8 @@ test('rule-aware compare: names the rule change and the deciding rule; refactori
     const original = readFileSync(beta, 'utf8');
     const [head, rules] = original.split('  rules:\n') as [string, string];
     const [ruleBlock, tail] = rules.split('\nfixtureParameters:') as [string, string];
-    writeFileSync(join(root, 'clients/base/eu.yaml'), `schemaVersion: world-client/v0alpha2\nabstract: true\n# shared EU rules\npolicy:\n  allowTools: [orders.get, refunds.request, operations.get]\n  rules:\n${ruleBlock}\n`);
-    writeFileSync(beta, `${head.replace(/policy:\n  allowTools: .*\n/, '').replace('schemaVersion: world-client/v0alpha2\n', 'schemaVersion: world-client/v0alpha2\nextends: ./base/eu.yaml\n')}\nfixtureParameters:${tail}`);
+    writeFileSync(join(root, 'clients/base/eu.yaml'), `schemaVersion: pirx-client/v0alpha2\nabstract: true\n# shared EU rules\npolicy:\n  allowTools: [orders.get, refunds.request, operations.get]\n  rules:\n${ruleBlock}\n`);
+    writeFileSync(beta, `${head.replace(/policy:\n  allowTools: .*\n/, '').replace('schemaVersion: pirx-client/v0alpha2\n', 'schemaVersion: pirx-client/v0alpha2\nextends: ./base/eu.yaml\n')}\nfixtureParameters:${tail}`);
     assert.equal(findClient(loadConfig(config), 'beta').policyHash, JSON.parse(readFileSync(join(dir, 'base', readdirSync(join(dir, 'base'))[0]!, readdirSync(join(dir, 'base', readdirSync(join(dir, 'base'))[0]!)).find((f) => f.startsWith('beta.refund-requested'))!), 'utf8')).policy.hash);
     assert.equal(cli(['test', '--config', config, '--agent', agent('good'), '--out', join(dir, 'refactor')]).status, 0);
     const same = JSON.parse(cli(['compare', '--baseline', join(dir, 'base'), '--candidate', join(dir, 'refactor'), '--json']).stdout);

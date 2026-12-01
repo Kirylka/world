@@ -1,4 +1,4 @@
-schemaVersion: world-scenario/v0alpha1
+schemaVersion: pirx-scenario/v0alpha1
 id: weekend-request
 # 05. Saturday night in Berlin.
 fixture: paid-order

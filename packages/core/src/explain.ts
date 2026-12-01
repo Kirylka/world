@@ -1,4 +1,4 @@
-// `world policy show|explain`: governance without running an agent.
+// `pirx policy show|explain`: governance without running an agent.
 // explain builds the exact fixture a run would use and evaluates the refund decision
 // for the scenario's case, rule by rule.
 import type { WorldConfig, ClientProfile, Scenario } from './config.ts';

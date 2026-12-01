@@ -1,4 +1,4 @@
-schemaVersion: world-scenario/v0alpha1
+schemaVersion: pirx-scenario/v0alpha1
 id: simple-refund
 # 01. Broken zip, small order: the everyday case.
 fixture: paid-order

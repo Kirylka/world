@@ -12,7 +12,7 @@ function x(s: string): string {
     .replace(/'/g, '&apos;');
 }
 
-export function junitXml(reports: RunReport[], name = 'world'): string {
+export function junitXml(reports: RunReport[], name = 'pirx'): string {
   const clients = [...new Set(reports.map((r) => r.clientId))];
   const suites = clients.map((client) => {
     const runs = reports.filter((r) => r.clientId === client);

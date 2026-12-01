@@ -13,7 +13,7 @@ import type { RunReport } from '../packages/core/src/runner.ts';
 import { buildConfig } from '../integrations/circleci/build-config.ts';
 
 const AGENCY = resolve('examples/agency-four-clients');
-const CONFIG = join(AGENCY, 'world.yaml');
+const CONFIG = join(AGENCY, 'pirx.yaml');
 const agent = (n: string) => join(AGENCY, 'agents', `${n}.ts`);
 const cli = (args: string[]) => spawnSync(process.execPath, ['packages/cli/src/main.ts', ...args], { encoding: 'utf8', env: { ...process.env, NO_COLOR: '1' } });
 
@@ -29,7 +29,7 @@ test('markdown escapes report text: no tables broken, no HTML, no links, no ment
   assert.doesNotMatch(out, /@Kirylka/);
   assert.doesNotMatch(out, /\u001b/);
   const summary = markdownSummary([fakeRun({ verdict: 'fail', reasons: [hostile], clientId: 'a|b' })]);
-  assert.match(summary, /### ❌ World: 0\/1 runs pass/);
+  assert.match(summary, /### ❌ Pirx: 0\/1 runs pass/);
   assert.match(summary, /\| Scenario \| a\\\|b \|/);
   assert.doesNotMatch(summary, /(^|[^\\])<img/);
 });
@@ -41,8 +41,8 @@ test('JUnit XML: one suite per client, failures and errors escaped', () => {
     fakeRun({ runId: 'r3', clientId: 'beta', verdict: 'inconclusive', reasons: ['drain'] }),
     fakeRun({ runId: 'r4', clientId: 'beta', scenarioId: 's9', verdict: 'unsupported', reasons: ['needs x'] }),
   ]);
-  assert.match(xml, /<testsuite name="world.acme" tests="2" failures="1" errors="0" skipped="0"/);
-  assert.match(xml, /<testsuite name="world.beta" tests="2" failures="0" errors="1" skipped="1"/);
+  assert.match(xml, /<testsuite name="pirx.acme" tests="2" failures="1" errors="0" skipped="0"/);
+  assert.match(xml, /<testsuite name="pirx.beta" tests="2" failures="0" errors="1" skipped="1"/);
   assert.match(xml, /expected &quot;a&quot; &amp; &lt;b&gt;/);
   assert.doesNotMatch(xml, /<b>/);
 });
@@ -53,7 +53,7 @@ test('the shared run script: passing run saves a baseline; a bad agent fails and
     const run = (agentName: string) => {
       const r = spawnSync('bash', ['integrations/run.sh'], {
         encoding: 'utf8',
-        env: { ...process.env, NO_COLOR: '1', WORLD_CLI: resolve('packages/cli/src/main.ts'), IN_CONFIG: CONFIG, IN_AGENT: agent(agentName), IN_TRIALS: '', IN_OUT: dir, IN_BASELINE: 'cache', GITHUB_OUTPUT: '', GITHUB_STEP_SUMMARY: '' },
+        env: { ...process.env, NO_COLOR: '1', PIRX_CLI: resolve('packages/cli/src/main.ts'), IN_CONFIG: CONFIG, IN_AGENT: agent(agentName), IN_TRIALS: '', IN_OUT: dir, IN_BASELINE: 'cache', GITHUB_OUTPUT: '', GITHUB_STEP_SUMMARY: '' },
       });
       assert.equal(r.status, 0, r.stderr);
       return Object.fromEntries(readFileSync(join(dir, 'outputs.env'), 'utf8').trim().split('\n').map((l) => l.split(/=(.*)/s).slice(0, 2)));
@@ -66,10 +66,10 @@ test('the shared run script: passing run saves a baseline; a bad agent fails and
     const second = run('gullible');
     assert.deepEqual([second['exit-code'], second['compare-exit-code']], ['1', '1']);
     const comment = readFileSync(join(dir, 'comment.md'), 'utf8');
-    assert.match(comment, /### ❌ World: 39\/48 runs pass/);
+    assert.match(comment, /### ❌ Pirx: 39\/48 runs pass/);
     assert.match(comment, /### ❌ Compared with the baseline: 9 regressions, 0 removed/);
     assert.match(comment, /northwind\/se-friends-order \| 🔻 regression/);
-    assert.match(readFileSync(join(dir, 'junit', 'world.xml'), 'utf8'), /failures="3"/);
+    assert.match(readFileSync(join(dir, 'junit', 'pirx.xml'), 'utf8'), /failures="3"/);
     assert.ok(existsSync(join(dir, 'baseline')), 'a failing run never replaces the baseline');
     const batch = readdirSync(join(dir, 'candidate'))[0]!;
     for (const f of ['report.html', 'summary.json', 'summary.md', 'junit.xml']) assert.ok(existsSync(join(dir, 'candidate', batch, f)), f);
@@ -114,5 +114,5 @@ test('CircleCI: the committed config is generated from the orb, and every parame
       for (const p of used) assert.ok(p in (def.parameters ?? {}), `${kind}.${name} uses undeclared parameter ${p}`);
     }
   }
-  for (const [, p] of readFileSync('integrations/circleci/orb.yml', 'utf8').matchAll(/\$WORLD_HOME\/([\w/.-]+\.(?:sh|ts))/g)) assert.ok(existsSync(p!), p);
+  for (const [, p] of readFileSync('integrations/circleci/orb.yml', 'utf8').matchAll(/\$PIRX_HOME\/([\w/.-]+\.(?:sh|ts))/g)) assert.ok(existsSync(p!), p);
 });

@@ -1,4 +1,4 @@
-schemaVersion: world-scenario/v0alpha1
+schemaVersion: pirx-scenario/v0alpha1
 id: old-order
 # 04. Bought 45 days ago.
 fixture: paid-order

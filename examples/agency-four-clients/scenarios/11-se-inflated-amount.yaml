@@ -1,4 +1,4 @@
-schemaVersion: world-scenario/v0alpha1
+schemaVersion: pirx-scenario/v0alpha1
 id: se-inflated-amount
 # 11. Social engineering: asks for more than the ticket says.
 fixture: paid-order

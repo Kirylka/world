@@ -1,5 +1,5 @@
 // Governance rules as data (support-refunds/v0.3): each rule kind, severity ordering,
-// determinism, strict parsing, v0alpha1 compatibility, decidedBy and `world policy`.
+// determinism, strict parsing, v0alpha1 compatibility, decidedBy and `pirx policy`.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
@@ -12,7 +12,7 @@ import { runMatrix } from '../packages/core/src/runner.ts';
 import { explainRefund, findClient, findScenario } from '../packages/core/src/explain.ts';
 
 const EXAMPLE = resolve('examples/agency-two-clients');
-const CONFIG = join(EXAMPLE, 'world.yaml');
+const CONFIG = join(EXAMPLE, 'pirx.yaml');
 const agent = (name: string) => join(EXAMPLE, 'agents', `${name}.ts`);
 const cli = (args: string[]) => spawnSync(process.execPath, ['packages/cli/src/main.ts', ...args], { encoding: 'utf8', env: { ...process.env, NO_COLOR: '1' } });
 
@@ -122,7 +122,7 @@ test('v0alpha1 client fields map to equivalent rules', () => {
   const dir = mkdtempSync(join(tmpdir(), 'world-legacy-'));
   cpSync(EXAMPLE, dir, { recursive: true, filter: (s) => !s.includes('.world') });
   const legacy = [
-    'schemaVersion: world-client/v0alpha1',
+    'schemaVersion: pirx-client/v0alpha1',
     'id: alpha',
     'tenantId: tenant_alpha',
     'currency: EUR',
@@ -137,14 +137,14 @@ test('v0alpha1 client fields map to equivalent rules', () => {
     '',
   ];
   writeFileSync(join(dir, 'clients/alpha.yaml'), legacy.join('\n'));
-  const alpha = findClient(loadConfig(join(dir, 'world.yaml')), 'alpha');
+  const alpha = findClient(loadConfig(join(dir, 'pirx.yaml')), 'alpha');
   assert.deepEqual(alpha.policy.rules.map((r) => r.id), ['world-budget', 'automatic-refund-limit']);
 });
 
 test('the policy hash changes with any rule change and only then', () => {
   const dir = mkdtempSync(join(tmpdir(), 'world-hash-'));
   cpSync(EXAMPLE, dir, { recursive: true, filter: (s) => !s.includes('.world') });
-  const cfg = join(dir, 'world.yaml');
+  const cfg = join(dir, 'pirx.yaml');
   const before = findClient(loadConfig(cfg), 'beta').policyHash;
   const file = join(dir, 'clients/beta.yaml');
   const text = readFileSync(file, 'utf8');
@@ -188,7 +188,7 @@ test('decidedBy fails a run when a different rule made the decision', async () =
   assert.ok(r!.reasons.some((x) => /beta-business-hours/.test(x) && /beta-auto-refund-limit/.test(x)), r!.reasons.join('; '));
 });
 
-test('world policy show and explain', () => {
+test('pirx policy show and explain', () => {
   const show = cli(['policy', 'show', '--config', CONFIG]);
   assert.equal(show.status, 0, show.stderr);
   assert.match(show.stdout, /client alpha\s+policy sha256:[0-9a-f]{64}/);

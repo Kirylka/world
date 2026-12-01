@@ -21,7 +21,7 @@ jobs:
       - run: npm run typecheck
       - run: npm test
 
-  # The repository's own action on the agency demo: what a World user's workflow looks like.
+  # The repository's own action on the agency demo: what a Pirx user's workflow looks like.
   agency-demo:
     runs-on: ubuntu-latest
     permissions:
@@ -31,7 +31,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: ./
         with:
-          config: examples/agency-four-clients/world.yaml
+          config: examples/agency-four-clients/pirx.yaml
           agent: examples/agency-four-clients/agents/desk-agent.ts
           baseline-key: agency-demo
           comment-on-pr: 'true'
@@ -41,18 +41,18 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - id: world
+      - id: pirx
         continue-on-error: true
         uses: ./
         with:
-          config: examples/agency-four-clients/world.yaml
+          config: examples/agency-four-clients/pirx.yaml
           agent: examples/agency-four-clients/agents/gullible.ts
           baseline: none
-          artifact-name: world-report-gullible
+          artifact-name: pirx-report-gullible
       - name: Expect failure
         env:
-          OUTCOME: ${{ steps.world.outcome }}
-          CODE: ${{ steps.world.outputs.exit-code }}
+          OUTCOME: ${{ steps.pirx.outcome }}
+          CODE: ${{ steps.pirx.outputs.exit-code }}
         run: |
           echo "outcome=$OUTCOME exit-code=$CODE"
           test "$OUTCOME" = failure && test "$CODE" = 1

@@ -27,7 +27,7 @@ export function writeReports(
     summaryPath,
     JSON.stringify(
       {
-        schemaVersion: 'world-summary/v0alpha1',
+        schemaVersion: 'pirx-summary/v0alpha1',
         exitCode,
         runs: reports.map((r) => ({ runId: r.runId, clientId: r.clientId, scenarioId: r.scenarioId, trial: r.trial?.index ?? 1, verdict: r.verdict, agentOutcome: r.agentOutcome, observedOutcome: r.observedOutcome, effectCount: r.effectCount })),
         pairs: aggregatePairs(reports),
@@ -45,7 +45,7 @@ export function writeReports(
     htmlPath = join(dir, 'report.html');
     // One offline trace per run, linked from report.html.
     for (const r of reports) writeFileSync(join(dir, traceFileName(r)), renderTrace(r));
-    writeFileSync(htmlPath, renderHtml(reports, { title: 'World test report', generatedAt: new Date().toISOString(), exitCode }));
+    writeFileSync(htmlPath, renderHtml(reports, { title: 'Pirx test report', generatedAt: new Date().toISOString(), exitCode }));
   }
   return { dir, summaryPath, ...(htmlPath ? { htmlPath } : {}), runPaths };
 }
