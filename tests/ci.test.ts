@@ -102,7 +102,7 @@ test('GitHub Action: every input used exists, scripts exist, actions are pinned 
   for (const [, p] of text.matchAll(/\$GITHUB_ACTION_PATH\/([\w/.-]+\.sh)/g)) assert.ok(existsSync(p!), p);
   for (const step of action.runs.steps) if (step.uses) assert.match(step.uses, /^actions\/[\w-]+(\/[\w-]+)?@v\d+$/);
   const wf = parse(readFileSync('.github/workflows/ci.yml', 'utf8'));
-  assert.deepEqual(Object.keys(wf.jobs), ['unit', 'agency-demo', 'action-catches-bad-agent']);
+  assert.deepEqual(Object.keys(wf.jobs), ['unit', 'vitest-evals-example', 'agency-demo', 'action-catches-bad-agent']);
 });
 
 test('CircleCI: the committed config is generated from the orb, and every parameter used is declared', () => {
